@@ -14,8 +14,13 @@ workers. После запуска проверяется, что все Python-
 param()
 
 $ErrorActionPreference = "Stop"
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
+$envPath = Join-Path $projectRoot ".env"
 $compose = @(
     "compose",
+    "--project-directory", $projectRoot,
+    "--file", (Join-Path $projectRoot "docker-compose.yaml"),
+    "--env-file", $envPath,
     "--profile", "observability",
     "--profile", "orchestration",
     "--profile", "bpmn",
@@ -29,7 +34,6 @@ function Get-DotEnvValue {
     #>
     param([Parameter(Mandatory)][string]$Name)
 
-    $envPath = Join-Path $PSScriptRoot "..\.env"
     if (-not (Test-Path -LiteralPath $envPath)) {
         return $null
     }
@@ -100,7 +104,7 @@ $agentServices = @(
     "flower"
 )
 $digests = foreach ($service in $agentServices) {
-    $containerId = (docker compose ps -q $service).Trim()
+    $containerId = (docker @compose ps -q $service).Trim()
     if (-not $containerId) {
         throw "После обновления не найден контейнер сервиса $service."
     }

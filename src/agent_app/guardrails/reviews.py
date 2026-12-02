@@ -66,6 +66,18 @@ class HumanReviewStore:
             )
         return record
 
+    def get(
+        self, review_id: str, *, user_id: str, session_id: str
+    ) -> HumanReviewRecord | None:
+        """Возвращает review только при точном совпадении владельца и сессии."""
+        with self._lock, self.database.connection(self.path) as connection:
+            row = connection.execute(
+                "SELECT * FROM human_reviews "
+                "WHERE id = ? AND user_id = ? AND session_id = ?",
+                (review_id, user_id, session_id),
+            ).fetchone()
+        return HumanReviewRecord.model_validate(dict(row)) if row is not None else None
+
     def list(
         self, *, status: str | None = None, limit: int = 100
     ) -> list[HumanReviewRecord]:

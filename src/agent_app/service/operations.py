@@ -36,6 +36,8 @@ OperationKind = Literal[
     "tuning-train",
     "tuning-evaluate",
     "tuning-compare",
+    "multi-agent",
+    "agent-compare",
 ]
 
 
@@ -59,6 +61,11 @@ class PublicProfile(BaseModel):
     parameters: list[str]
     parameter_schema: dict[str, dict] = Field(default_factory=dict)
     worker_ready: bool
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
+    vector_size: int | None = None
+    collection_name: str | None = None
+    tokenizer_model: str | None = None
 
 
 class SourceRecord(BaseModel):
@@ -127,17 +134,40 @@ class OperationService:
     def public_profiles(self) -> list[PublicProfile]:
         """Готовность определяется актуальным heartbeat worker, а не наличием API."""
         ready = self.store.capabilities()
-        return [
-            PublicProfile(
-                id=key,
-                title=value.title,
-                kind=value.kind,
-                parameters=value.parameters,
-                parameter_schema=self.parameter_schema(value),
-                worker_ready=key in ready,
+        result = []
+        for key, value in self.catalog().items():
+            model = self._load_config(value)
+            embedding = getattr(model, "embedding", None)
+            vector_store = getattr(model, "vector_store", None)
+            chunking = getattr(model, "chunking", None)
+            profile_embedding = (
+                self._index_embedding(value) if value.kind == "index" else None
             )
-            for key, value in self.catalog().items()
-        ]
+            provider = getattr(embedding, "provider", None) or (
+                profile_embedding or {}
+            ).get("provider")
+            model_name = getattr(embedding, "model", None) or (
+                profile_embedding or {}
+            ).get("model")
+            if provider == "local" and model_name:
+                model_name = Path(model_name).name
+            result.append(
+                PublicProfile(
+                    id=key,
+                    title=value.title,
+                    kind=value.kind,
+                    parameters=value.parameters,
+                    parameter_schema=self.parameter_schema(value),
+                    worker_ready=key in ready,
+                    embedding_provider=provider,
+                    embedding_model=model_name,
+                    vector_size=getattr(embedding, "dimensions", None)
+                    or getattr(vector_store, "vector_size", None),
+                    collection_name=getattr(vector_store, "collection_name", None),
+                    tokenizer_model=getattr(chunking, "tokenizer_model", None),
+                )
+            )
+        return result
 
     def parameter_schema(self, profile: OperationProfile) -> dict[str, dict]:
         """Публикует тип, допустимый диапазон и текущее значение только разрешённых числовых настроек."""
@@ -154,22 +184,43 @@ class OperationService:
     def available_profiles(self) -> list[str]:
         """Worker сообщает только операции, зависимости которых установлены."""
         required = {
-            "prepare": ["unstructured", "spacy", "llama_index"],
             "chunk": ["llama_index", "tiktoken"],
             "embed": ["numpy"],
             "index": ["qdrant_client"],
             "evaluation": ["langgraph"],
             "scenarios": ["langgraph"],
+            "multi-agent": ["langgraph"],
+            "agent-compare": ["langgraph"],
             "tuning-inspect": ["torch"],
             "tuning-validate": ["torch"],
             "tuning-compare": ["torch"],
         }
         result = []
         for name, profile in self.catalog().items():
-            modules = required.get(profile.kind, ["torch", "transformers", "peft"])
-            if profile.config.is_file() and all(
-                importlib.util.find_spec(module) is not None for module in modules
-            ):
+            if not profile.config.is_file():
+                continue
+            if profile.kind == "prepare":
+                backend = self._load_config(profile).parser.backend
+                modules = ["spacy", "llama_index", "datasketch", "pypdf", "bs4"]
+                if backend == "unstructured":
+                    modules.append("unstructured")
+            elif profile.kind in {"multi-agent", "agent-compare"}:
+                config = self._load_config(profile)
+                modules = required[profile.kind].copy()
+                # Локальная модель может использоваться только одной ролью или только RAG.
+                routes = config.multi_agent.role_llm_profiles.values()
+                local_llm = config.agent.provider == "local" or any(
+                    config.multi_agent.llm_profiles[route].provider == "local"
+                    for route in routes
+                )
+                embedding = config.rag.embedding if config.rag.enabled else None
+                if local_llm or (
+                    embedding is not None and embedding.provider == "local"
+                ):
+                    modules.extend(["torch", "transformers"])
+            else:
+                modules = required.get(profile.kind, ["torch", "transformers", "peft"])
+            if all(importlib.util.find_spec(module) is not None for module in modules):
                 result.append(name)
         return result
 
@@ -185,14 +236,38 @@ class OperationService:
 
     def submit(self, owner: str, payload: OperationRequest) -> OperationRecord:
         """Проверяет права на входы до записи задания, исключая скрытый межпользовательский импорт."""
-        existing = self.store.existing(owner, payload)
-        if existing is not None:
-            return existing
         profile = self.catalog().get(payload.profile)
         if profile is None:
             raise HTTPException(422, "Неизвестный профиль операции.")
         if not set(payload.parameters) <= set(profile.parameters):
             raise HTTPException(422, "Параметр не разрешён выбранным профилем.")
+        if profile.kind in {"multi-agent", "agent-compare"}:
+            from agent_app.guardrails import GuardrailPipeline
+
+            if payload.source_ids or payload.upstream_id or payload.baseline_id:
+                raise HTTPException(
+                    422, "Для агента не допускаются входные операции и источники."
+                )
+            config = self._load_config(profile)
+            if (
+                not payload.message
+                or not payload.message.strip()
+                or len(payload.message) > config.service.request_max_chars
+            ):
+                raise HTTPException(422, "Недопустимая длина запроса агенту.")
+            checked = GuardrailPipeline(config.guardrails).inspect_input(
+                payload.message
+            )
+            if checked.blocked:
+                raise HTTPException(422, "Запрос отклонён проверкой безопасности.")
+            payload = payload.model_copy(update={"message": checked.text.strip()})
+        elif payload.message is not None or payload.session_id is not None:
+            raise HTTPException(
+                422, "Сообщение допускается только для агентских операций."
+            )
+        existing = self.store.existing(owner, payload)
+        if existing is not None:
+            return existing
         if payload.profile not in self.store.capabilities():
             raise HTTPException(503, "Нет готового worker для этого профиля.")
         if payload.source_ids and profile.kind != "prepare":
@@ -236,6 +311,37 @@ class OperationService:
         # Формальная валидация параметров выполняется до постановки, а не после расходов.
         model = self._load_config(profile)
         resolved = self._apply_parameters(model, payload.parameters)
+        if payload.upstream_id and profile.kind in {"embed", "index"}:
+            upstream = self.store.definition(payload.upstream_id)["config"]
+            if profile.kind == "embed":
+                chunking = upstream["chunking"]
+                embedding = resolved.embedding
+                if not self._models_match(
+                    chunking["embedding_model"], embedding.model, embedding.provider
+                ):
+                    raise HTTPException(
+                        422, "Модель чанкинга несовместима с embedding-профилем."
+                    )
+                if chunking["max_chunk_tokens"] > embedding.max_input_tokens:
+                    raise HTTPException(
+                        422, "Лимит токенов чанка превышает лимит embedding-модели."
+                    )
+            else:
+                embedding = upstream["embedding"]
+                expected = self._index_embedding(profile)
+                vector_store = resolved.vector_store
+                if (
+                    expected is None
+                    or embedding["provider"] != expected["provider"]
+                    or not self._models_match(
+                        embedding["model"], expected["model"], embedding["provider"]
+                    )
+                    or embedding["dimensions"] != vector_store.vector_size
+                    or expected["dimensions"] != vector_store.vector_size
+                ):
+                    raise HTTPException(
+                        422, "Embedding-запуск несовместим с профилем индексации."
+                    )
         definition = {
             "profile": profile.model_dump(mode="json"),
             "config": resolved.model_dump(mode="json"),
@@ -291,6 +397,7 @@ class OperationService:
                 # Web-загрузка дополняет общую базу знаний, не удаляя чужие точки.
                 data["vector_store"]["recreate_collection"] = False
                 data["vector_store"]["prune_stale_points"] = False
+                data["vector_store"]["validation_scope"] = "batch"
         elif profile.kind.startswith("tuning-"):
             data["paths"]["output_dir"] = str(output / "runs")
             data["paths"]["reports_dir"] = str(output / "reports")
@@ -327,6 +434,29 @@ class OperationService:
                 str(profile.suite),
                 "--scenario-report",
                 str(output / "scenario_report.json"),
+            ]
+        if profile.kind in {"multi-agent", "agent-compare"}:
+            request_file = directory / "agent-request.json"
+            request_file.write_text(
+                json.dumps(
+                    {
+                        "message": record.request.message,
+                        "user_id": record.user_id,
+                        "session_id": record.request.session_id or record.id,
+                    },
+                    ensure_ascii=False,
+                ),
+                encoding="utf-8",
+            )
+            return "agent_app.service.agent_operation_cli", [
+                "--config",
+                str(snapshot),
+                "--kind",
+                profile.kind,
+                "--request",
+                str(request_file),
+                "--output",
+                str(output / "agent-result.json"),
             ]
         action = {
             "tuning-inspect": "inspect-env",
@@ -511,6 +641,8 @@ class OperationService:
             "index": load_vector_store_config,
             "evaluation": load_agent_config,
             "scenarios": load_agent_config,
+            "multi-agent": load_agent_config,
+            "agent-compare": load_agent_config,
         }
         return loaders.get(profile.kind, load_fine_tuning_config)(profile.config)
 
@@ -522,6 +654,25 @@ class OperationService:
             section, name = dotted.split(".", 1)
             data[section][name] = value
         return type(model).model_validate(data)
+
+    @staticmethod
+    def _index_embedding(profile: OperationProfile) -> dict | None:
+        """Берёт embedding-идентичность из связанного RAG-профиля индекса."""
+        from rag_prep.config_composition import load_composed_yaml
+
+        raw = load_composed_yaml(profile.config)
+        reference = raw.get("rag_profile")
+        if not reference:
+            return None
+        rag_profile = load_composed_yaml(profile.config.parent / reference)
+        return rag_profile.get("embedding")
+
+    @staticmethod
+    def _models_match(actual: str, expected: str, provider: str) -> bool:
+        """Локальные модели сопоставляются по имени без раскрытия пути сервера."""
+        if provider == "local":
+            return Path(actual).name.casefold() == Path(expected).name.casefold()
+        return actual == expected
 
 
 def public_text(text: str) -> str:

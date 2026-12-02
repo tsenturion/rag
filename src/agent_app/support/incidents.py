@@ -16,6 +16,7 @@ from agent_app.support.security import redact_secrets
 
 IncidentStatus = Literal["open", "in_progress", "resolved", "closed"]
 IncidentPriority = Literal["low", "medium", "high", "critical"]
+_UNSET = object()
 
 
 def utc_now() -> datetime:
@@ -74,7 +75,7 @@ class IncidentStore:
             title=redact_secrets(title.strip()),
             description=redact_secrets(description.strip()),
             priority=priority,
-            component=component.strip() if component else None,
+            component=redact_secrets(component.strip()) if component else None,
             metadata=metadata or {},
             created_at=now,
             updated_at=now,
@@ -122,6 +123,78 @@ class IncidentStore:
         if cursor.rowcount == 0:
             return None
         return self.get(incident_id, user_id=user_id)
+
+    def update(
+        self,
+        incident_id: str,
+        *,
+        user_id: str,
+        title: str | None | object = _UNSET,
+        description: str | None | object = _UNSET,
+        status: IncidentStatus | None | object = _UNSET,
+        priority: IncidentPriority | None | object = _UNSET,
+        component: str | None | object = _UNSET,
+    ) -> IncidentRecord | None:
+        """Изменяет только разрешённые поля инцидента с повторной санацией текста."""
+        if all(
+            value is _UNSET
+            for value in (title, description, status, priority, component)
+        ):
+            raise ValueError("Передайте хотя бы одно изменяемое поле.")
+        if any(value is None for value in (title, description, status, priority)):
+            raise ValueError(
+                "title, description, status и priority не могут быть null."
+            )
+        current = self.get(incident_id, user_id=user_id)
+        if current is None:
+            return None
+        updated = current.model_copy(
+            update={
+                "title": redact_secrets(title.strip())
+                if title is not _UNSET
+                else current.title,
+                "description": redact_secrets(description.strip())
+                if description is not _UNSET
+                else current.description,
+                "status": status if status is not _UNSET else current.status,
+                "priority": priority if priority is not _UNSET else current.priority,
+                "component": redact_secrets(component.strip())
+                if isinstance(component, str)
+                else None
+                if component is None
+                else current.component,
+                "updated_at": utc_now(),
+            }
+        )
+        if not updated.title or not updated.description:
+            raise ValueError("Для инцидента нужны непустые title и description")
+        with self._connect() as connection:
+            cursor = connection.execute(
+                """
+                UPDATE incidents SET title = ?, description = ?, status = ?, priority = ?,
+                    component = ?, updated_at = ? WHERE id = ? AND user_id = ?
+                """,
+                (
+                    updated.title,
+                    updated.description,
+                    updated.status,
+                    updated.priority,
+                    updated.component,
+                    updated.updated_at.isoformat(),
+                    incident_id,
+                    user_id,
+                ),
+            )
+        return updated if cursor.rowcount else None
+
+    def delete(self, incident_id: str, *, user_id: str) -> bool:
+        """Удаляет инцидент только при совпадении владельца."""
+        with self._connect() as connection:
+            cursor = connection.execute(
+                "DELETE FROM incidents WHERE id = ? AND user_id = ?",
+                (incident_id, user_id),
+            )
+        return cursor.rowcount > 0
 
     def list(
         self,

@@ -5,12 +5,16 @@ from __future__ import annotations
 import json
 import logging
 from typing import Any, Generic, TypeVar
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from agent_app.models import MemoryRecord, MemoryType
+from agent_app.guardrails.models import SecurityAuditEvent
+from agent_app.memory.store import DomainConflictError, DomainParentNotFoundError
+from agent_app.memory.policy import normalize_key
+from agent_app.models import ConversationMessage, MemoryRecord, MemoryType
 from agent_app.orchestration.models import JobRecord
 from agent_app.multi_agent.exporting import MultiAgentExporter
 from agent_app.service.auth import AuthManager, Permission
@@ -27,12 +31,26 @@ from agent_app.service.operations import (
     public_text,
     public_data,
 )
+from agent_app.service.knowledge import (
+    ArtifactPreview,
+    KnowledgeCitation,
+    KnowledgeSearchResult,
+    KnowledgeStatus,
+    OperationLog,
+    knowledge_status,
+    source_id_for_citation,
+    source_metadata,
+)
 from agent_app.support.incidents import IncidentPriority, IncidentRecord, IncidentStatus
-from agent_app.tools.project import (
+from agent_app.support.projects import (
     CreateProjectInput,
-    CreateTaskInput,
-    UpdateTaskStatusInput,
-    project_tools,
+    TaskInput,
+    UpdateProjectInput,
+    UpdateTaskInput,
+    create_project as save_project,
+    create_task as save_task,
+    update_project as change_project,
+    update_task as change_task,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -58,20 +76,71 @@ class MemoryInput(BaseModel):
     importance: int = Field(default=3, ge=1, le=5)
     ttl_seconds: int | None = Field(default=None, ge=1, le=31536000)
 
+    @field_validator("session_id")
+    @classmethod
+    def validate_session(cls, value: str | None) -> str | None:
+        """Пустая строка не создаёт невидимую область памяти отдельной сессии."""
+        if value is not None and not value.strip():
+            raise ValueError("Идентификатор сессии не может быть пустым.")
+        return value
+
+    @field_validator("key", "value")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        """Проверяет содержимое после удаления пробелов, а не только исходную длину."""
+        value = value.strip()
+        if not value:
+            raise ValueError("Поле не может быть пустым.")
+        return value
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str]) -> list[str]:
+        """Ограничивает размер каждого тега и исключает пустые элементы."""
+        tags = [tag.strip() for tag in value]
+        if any(not tag or len(tag) > 100 for tag in tags):
+            raise ValueError(
+                "Теги должны быть непустыми строками длиной до 100 символов."
+            )
+        return tags
+
 
 class MemoryUpdate(BaseModel):
     """Редактирование не позволяет менять scope или обходить policy памяти."""
 
     model_config = ConfigDict(extra="forbid")
-    value: str = Field(min_length=1, max_length=12000)
-    importance: int = Field(default=3, ge=1, le=5)
+    value: str | None = Field(default=None, min_length=1, max_length=12000)
+    tags: list[str] | None = Field(default=None, max_length=30)
+    importance: int | None = Field(default=None, ge=1, le=5)
+    ttl_seconds: int | None = Field(default=None, ge=1, le=31536000)
+
+    @field_validator("value", "importance")
+    @classmethod
+    def reject_null_required_updates(cls, value: object) -> object:
+        """Не позволяет превратить обязательное поле памяти в неявный no-op."""
+        if value is None:
+            raise ValueError("Поле не может быть null.")
+        return value
+
+    @field_validator("tags")
+    @classmethod
+    def validate_tags(cls, value: list[str] | None) -> list[str] | None:
+        """Пустой список удаляет теги; null не подменяет отсутствие поля в PATCH."""
+        if value is None:
+            raise ValueError("Для удаления тегов передайте пустой список.")
+        tags = [tag.strip() for tag in value]
+        if any(not tag or len(tag) > 100 for tag in tags):
+            raise ValueError(
+                "Теги должны быть непустыми строками длиной до 100 символов."
+            )
+        return tags
 
 
 class IncidentInput(BaseModel):
     """Инцидент привязан к текущему пользователю и выбранному диалогу."""
 
     model_config = ConfigDict(extra="forbid")
-    session_id: str = Field(min_length=1, max_length=128)
+    session_id: str | None = Field(default=None, min_length=1, max_length=128)
     title: str = Field(min_length=1, max_length=300)
     description: str = Field(min_length=1, max_length=12000)
     priority: IncidentPriority = "medium"
@@ -82,7 +151,37 @@ class IncidentUpdate(BaseModel):
     """Ограничивает переход известными статусами инженерного инцидента."""
 
     model_config = ConfigDict(extra="forbid")
-    status: IncidentStatus
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    description: str | None = Field(default=None, min_length=1, max_length=12000)
+    status: IncidentStatus | None = None
+    priority: IncidentPriority | None = None
+    component: str | None = Field(default=None, max_length=200)
+
+    @field_validator("title", "description", "status", "priority")
+    @classmethod
+    def reject_null_fields(cls, value: object) -> object:
+        """Не позволяет обязательным полям стать null через частичное обновление."""
+        if value is None:
+            raise ValueError("Поле не может быть null.")
+        return value
+
+
+class MemoryContext(BaseModel):
+    """Сохранённый контекст диалога без запуска модели или runner."""
+
+    session_id: str
+    messages: list[ConversationMessage]
+    summary: MemoryRecord | None = None
+    updated_at: str | None = None
+    max_history_messages: int
+
+
+class ProjectDetail(BaseModel):
+    """Карточка проекта с постраничными задачами и агрегированными статусами."""
+
+    project: MemoryRecord
+    tasks: ResourcePage[MemoryRecord]
+    status_counts: dict[str, int]
 
 
 class SearchInput(BaseModel):
@@ -130,6 +229,30 @@ def install_resource_routes(
             else principal.subject,
         )
 
+    def audit_mutation(request: Request, *, action: str, resource_id: str) -> None:
+        """Фиксирует успешное изменение без передачи значений памяти или запросов."""
+        audit_store = getattr(request.app.state.runtime, "security_audit", None)
+        if audit_store is None:
+            LOGGER.info(
+                "Успешное изменение ресурса: action=%s resource_id=%s request_id=%s",
+                action,
+                resource_id,
+                getattr(request.state, "request_id", None),
+            )
+            return
+        principal = request.state.principal
+        audit_store.append(
+            SecurityAuditEvent(
+                event_type="resource_mutation",
+                action=action,
+                principal_id=principal.subject,
+                role=principal.roles[0] if principal.roles else None,
+                user_id=owner(request),
+                request_id=getattr(request.state, "request_id", None),
+                details={"resource_id": resource_id},
+            )
+        )
+
     @router.get(
         "/memories",
         response_model=ResourcePage[MemoryRecord],
@@ -141,39 +264,23 @@ def install_resource_routes(
         user_id: str | None = None,
         cursor: str = "",
         limit: int = Query(50, ge=1, le=200),
-        session_id: str | None = None,
+        session_id: str | None = Query(default=None, min_length=1, max_length=128),
+        scope: str = Query("all", pattern="^(all|global|session)$"),
         memory_type: MemoryType | None = None,
-        projects_only: bool = False,
     ) -> ResourcePage[MemoryRecord]:
         """Пагинация выполняется по идентификатору; истёкшая память исключается store-политикой."""
         store = request.app.state.runtime.memory_store
-        sql, args = (
-            "SELECT id FROM memories WHERE user_id = ? AND id > ?",
-            [owner(request, user_id), cursor],
+        if scope == "session" and session_id is None:
+            raise HTTPException(422, "Для scope=session нужен session_id.")
+        records, next_cursor = store.list_page(
+            user_id=owner(request, user_id),
+            cursor=cursor,
+            limit=limit,
+            scope=scope,
+            session_id=session_id,
+            memory_type=memory_type,
         )
-        if session_id is not None:
-            sql += " AND (session_id IS NULL OR session_id = ?)"
-            args.append(session_id)
-        if memory_type:
-            sql += " AND memory_type = ?"
-            args.append(memory_type)
-        if projects_only:
-            sql += " AND (key LIKE ? OR key LIKE ?)"
-            args.extend(["project:%", "task:%"])
-        with store.database.connection(store.path) as conn:
-            rows = conn.execute(
-                sql + " ORDER BY id LIMIT ?", [*args, limit + 1]
-            ).fetchall()
-        records = [
-            record
-            for row in rows[:limit]
-            if (record := store.get(row["id"], user_id=owner(request, user_id)))
-            is not None
-        ]
-        return ResourcePage(
-            items=records,
-            next_cursor=rows[limit - 1]["id"] if len(rows) > limit else None,
-        )
+        return ResourcePage(items=records, next_cursor=next_cursor)
 
     @router.post(
         "/memories",
@@ -185,9 +292,15 @@ def install_resource_routes(
     def save_memory(payload: MemoryInput, request: Request) -> MemoryRecord:
         """Отклоняет секреты перед сохранением факта или предпочтения пользователя."""
         try:
-            return request.app.state.runtime.memory_store.save(
+            if normalize_key(payload.key).startswith(
+                ("project:", "task:", "session_summary:")
+            ):
+                raise HTTPException(409, "Ключ зарезервирован для доменного API.")
+            record = request.app.state.runtime.memory_store.save(
                 user_id=owner(request), source="user", **payload.model_dump()
             )
+            audit_mutation(request, action="memory.create", resource_id=record.id)
+            return record
         except ValueError as exc:
             raise HTTPException(422, public_text(str(exc))) from exc
 
@@ -206,6 +319,36 @@ def install_resource_routes(
             raise HTTPException(404, "Память не найдена.")
         return record
 
+    @router.get(
+        "/memory/context",
+        response_model=MemoryContext,
+        tags=["Память"],
+        dependencies=[
+            Depends(require_permission(Permission.MEMORY_READ)),
+            Depends(require_permission(Permission.SESSION_READ)),
+        ],
+    )
+    def memory_context(
+        request: Request, session_id: str = Query(min_length=1, max_length=128)
+    ) -> MemoryContext:
+        """Читает сохранённую историю и сводку без обращения к LLM."""
+        store = request.app.state.runtime.memory_store
+        user_id = owner(request)
+        session = store.get_conversation_session(user_id=user_id, session_id=session_id)
+        summary = store.find_by_key(
+            user_id=user_id,
+            key=f"session_summary:{session_id}",
+            memory_type="summary",
+            session_id=session_id,
+        )
+        return MemoryContext(
+            session_id=session_id,
+            messages=session.messages if session else [],
+            summary=summary,
+            updated_at=session.updated_at.isoformat() if session else None,
+            max_history_messages=config.agent.max_history_messages,
+        )
+
     @router.patch(
         "/memories/{memory_id}",
         response_model=MemoryRecord,
@@ -216,13 +359,31 @@ def install_resource_routes(
         memory_id: str, payload: MemoryUpdate, request: Request
     ) -> MemoryRecord:
         """Изменяет только запись проверенного владельца."""
+        if not payload.model_fields_set:
+            raise HTTPException(422, "Передайте хотя бы одно изменяемое поле.")
         store = request.app.state.runtime.memory_store
-        if store.get(memory_id, user_id=owner(request)) is None:
+        if not payload.model_fields_set:
+            raise HTTPException(422, "Передайте хотя бы одно изменяемое поле.")
+        current = store.get(memory_id, user_id=owner(request))
+        if current is None:
             raise HTTPException(404, "Память не найдена.")
+        if current.metadata.get("entity") in {"project", "task"}:
+            raise HTTPException(409, "Доменные записи изменяются через API проектов.")
+        if (
+            current.memory_type == "summary"
+            and "value" in payload.model_fields_set
+            and len(payload.value or "") > config.agent.max_summary_chars
+        ):
+            raise HTTPException(422, "Сводка превышает допустимый размер.")
         try:
-            return store.update(
-                memory_id, user_id=owner(request), **payload.model_dump()
-            )
+            changes = payload.model_dump(exclude_unset=True)
+            metadata = dict(current.metadata)
+            metadata.setdefault("original_source", current.source)
+            metadata.update({"updated_via": "web", "last_modified_by": owner(request)})
+            changes["metadata"] = metadata
+            record = store.update(memory_id, user_id=owner(request), **changes)
+            audit_mutation(request, action="memory.update", resource_id=record.id)
+            return record
         except ValueError as exc:
             raise HTTPException(422, public_text(str(exc))) from exc
 
@@ -234,10 +395,16 @@ def install_resource_routes(
     )
     def delete_memory(memory_id: str, request: Request) -> None:
         """Чужой UUID не позволяет удалить запись другого пользователя."""
-        if not request.app.state.runtime.memory_store.delete(
-            memory_id, user_id=owner(request)
-        ):
+        store = request.app.state.runtime.memory_store
+        current = store.get(memory_id, user_id=owner(request))
+        if current is not None and current.metadata.get("entity") in {
+            "project",
+            "task",
+        }:
+            raise HTTPException(409, "Доменные записи удаляются через API проектов.")
+        if not store.delete(memory_id, user_id=owner(request)):
             raise HTTPException(404, "Память не найдена.")
+        audit_mutation(request, action="memory.delete", resource_id=memory_id)
 
     @router.get(
         "/incidents",
@@ -295,9 +462,13 @@ def install_resource_routes(
     def create_incident(payload: IncidentInput, request: Request) -> IncidentRecord:
         """Создаёт инцидент тем же доменным сервисом, что инженерный tool."""
         try:
-            return request.app.state.runtime.incident_store.create(
-                user_id=owner(request), **payload.model_dump()
+            record = request.app.state.runtime.incident_store.create(
+                user_id=owner(request),
+                session_id=payload.session_id or str(uuid4()),
+                **payload.model_dump(exclude={"session_id"}),
             )
+            audit_mutation(request, action="incident.create", resource_id=record.id)
+            return record
         except ValueError as exc:
             raise HTTPException(422, public_text(str(exc))) from exc
 
@@ -311,49 +482,185 @@ def install_resource_routes(
         incident_id: str, payload: IncidentUpdate, request: Request
     ) -> IncidentRecord:
         """Не создаёт отсутствующую запись при ошибке идентификатора."""
-        record = request.app.state.runtime.incident_store.update_status(
-            incident_id, user_id=owner(request), status=payload.status
-        )
+        if not payload.model_fields_set:
+            raise HTTPException(422, "Передайте хотя бы одно изменяемое поле.")
+        try:
+            record = request.app.state.runtime.incident_store.update(
+                incident_id,
+                user_id=owner(request),
+                **payload.model_dump(exclude_unset=True),
+            )
+        except ValueError as exc:
+            raise HTTPException(422, public_text(str(exc))) from exc
         if record is None:
             raise HTTPException(404, "Инцидент не найден.")
+        audit_mutation(request, action="incident.update", resource_id=record.id)
         return record
 
-    def project_tool(request: Request, name: str, payload) -> dict[str, Any]:
-        """HTTP и LLM используют одинаковые ключи и правила долговременных проектов."""
-        tools = project_tools(
-            request.app.state.runtime.memory_store,
-            user_id=owner(request),
-            session_id="web",
+    @router.delete(
+        "/incidents/{incident_id}",
+        status_code=204,
+        tags=["Инциденты"],
+        dependencies=[Depends(require_permission(Permission.INCIDENT_WRITE))],
+    )
+    def delete_incident(incident_id: str, request: Request) -> None:
+        """Удаляет инцидент владельца и фиксирует успешную операцию в аудите."""
+        if not request.app.state.runtime.incident_store.delete(
+            incident_id, user_id=owner(request)
+        ):
+            raise HTTPException(404, "Инцидент не найден.")
+        audit_mutation(request, action="incident.delete", resource_id=incident_id)
+
+    def project_record(request: Request, project_id: str) -> MemoryRecord:
+        """Возвращает только актуальный проект владельца, не принимая задачу за проект."""
+        record = request.app.state.runtime.memory_store.get(
+            project_id, user_id=owner(request)
         )
-        tool = next(item for item in tools if item.name == name)
-        return public_data(json.loads(tool.invoke(payload.model_dump())))
+        if record is None or record.metadata.get("entity") != "project":
+            raise HTTPException(404, "Проект не найден.")
+        return record
+
+    def task_record(request: Request, project_id: str, task_id: str) -> MemoryRecord:
+        """Проверяет одновременно владельца, тип записи и принадлежность задаче проекта."""
+        record = request.app.state.runtime.memory_store.get(
+            task_id, user_id=owner(request)
+        )
+        if (
+            record is None
+            or record.metadata.get("entity") != "task"
+            or record.metadata.get("project_id") != project_id
+        ):
+            raise HTTPException(404, "Задача не найдена.")
+        return record
 
     @router.post(
         "/projects",
+        response_model=MemoryRecord,
+        status_code=201,
         tags=["Проекты"],
         dependencies=[Depends(require_permission(Permission.MEMORY_WRITE))],
     )
-    def create_project(payload: CreateProjectInput, request: Request) -> dict[str, Any]:
-        """Создаёт проект, доступный в следующих диалогах пользователя."""
-        return project_tool(request, "create_project", payload)
+    def create_project(payload: CreateProjectInput, request: Request) -> MemoryRecord:
+        """Создаёт проект с неизменяемым названием."""
+        try:
+            record = save_project(
+                request.app.state.runtime.memory_store,
+                user_id=owner(request),
+                payload=payload,
+            )
+        except DomainConflictError as exc:
+            raise HTTPException(409, public_text(str(exc))) from exc
+        except ValueError as exc:
+            raise HTTPException(422, public_text(str(exc))) from exc
+        audit_mutation(request, action="project.create", resource_id=record.id)
+        return record
 
     @router.post(
-        "/projects/tasks",
+        "/projects/{project_id}/tasks",
+        response_model=MemoryRecord,
+        status_code=201,
         tags=["Проекты"],
         dependencies=[Depends(require_permission(Permission.MEMORY_WRITE))],
     )
-    def create_task(payload: CreateTaskInput, request: Request) -> dict[str, Any]:
-        """Сохраняет задачу через существующий project tool."""
-        return project_tool(request, "create_task", payload)
+    def create_task(
+        project_id: str, payload: TaskInput, request: Request
+    ) -> MemoryRecord:
+        """Создаёт задачу в существующем проекте владельца."""
+        project = project_record(request, project_id)
+        try:
+            record = save_task(
+                request.app.state.runtime.memory_store,
+                user_id=owner(request),
+                project=project,
+                payload=payload,
+            )
+        except DomainConflictError as exc:
+            raise HTTPException(409, public_text(str(exc))) from exc
+        except DomainParentNotFoundError as exc:
+            raise HTTPException(404, "Проект не найден.") from exc
+        except ValueError as exc:
+            raise HTTPException(422, public_text(str(exc))) from exc
+        audit_mutation(request, action="task.create", resource_id=record.id)
+        return record
 
     @router.patch(
-        "/projects/tasks",
+        "/projects/{project_id}",
+        response_model=MemoryRecord,
         tags=["Проекты"],
         dependencies=[Depends(require_permission(Permission.MEMORY_WRITE))],
     )
-    def update_task(payload: UpdateTaskStatusInput, request: Request) -> dict[str, Any]:
-        """Обновляет статус по доменному ключу проекта и задачи."""
-        return project_tool(request, "update_task_status", payload)
+    def update_project(
+        project_id: str, payload: UpdateProjectInput, request: Request
+    ) -> MemoryRecord:
+        """Изменяет цель или срок существующего проекта."""
+        project = project_record(request, project_id)
+        try:
+            record = change_project(
+                request.app.state.runtime.memory_store,
+                user_id=owner(request),
+                project=project,
+                payload=payload,
+            )
+        except KeyError as exc:
+            raise HTTPException(404, "Проект не найден.") from exc
+        except ValueError as exc:
+            raise HTTPException(422, public_text(str(exc))) from exc
+        audit_mutation(request, action="project.update", resource_id=record.id)
+        return record
+
+    @router.delete(
+        "/projects/{project_id}",
+        status_code=204,
+        tags=["Проекты"],
+        dependencies=[Depends(require_permission(Permission.MEMORY_WRITE))],
+    )
+    def delete_project(project_id: str, request: Request) -> None:
+        """Атомарно удаляет проект и все его задачи одного владельца."""
+        project_record(request, project_id)
+        if not request.app.state.runtime.memory_store.delete_project_with_tasks(
+            user_id=owner(request), project_id=project_id
+        ):
+            raise HTTPException(404, "Проект не найден.")
+        audit_mutation(request, action="project.delete", resource_id=project_id)
+
+    @router.patch(
+        "/projects/{project_id}/tasks/{task_id}",
+        response_model=MemoryRecord,
+        tags=["Проекты"],
+        dependencies=[Depends(require_permission(Permission.MEMORY_WRITE))],
+    )
+    def update_task(
+        project_id: str, task_id: str, payload: UpdateTaskInput, request: Request
+    ) -> MemoryRecord:
+        """Изменяет статус, срок или ответственного только у задачи этого проекта."""
+        project_record(request, project_id)
+        task = task_record(request, project_id, task_id)
+        try:
+            record = change_task(
+                request.app.state.runtime.memory_store,
+                user_id=owner(request),
+                task=task,
+                payload=payload,
+            )
+        except (KeyError, DomainParentNotFoundError) as exc:
+            raise HTTPException(404, "Проект не найден.") from exc
+        except ValueError as exc:
+            raise HTTPException(422, public_text(str(exc))) from exc
+        audit_mutation(request, action="task.update", resource_id=record.id)
+        return record
+
+    @router.delete(
+        "/projects/{project_id}/tasks/{task_id}",
+        status_code=204,
+        tags=["Проекты"],
+        dependencies=[Depends(require_permission(Permission.MEMORY_WRITE))],
+    )
+    def delete_task(project_id: str, task_id: str, request: Request) -> None:
+        """Удаляет только задачу, принадлежащую указанному проекту владельца."""
+        project_record(request, project_id)
+        task_record(request, project_id, task_id)
+        request.app.state.runtime.memory_store.delete(task_id, user_id=owner(request))
+        audit_mutation(request, action="task.delete", resource_id=task_id)
 
     @router.get(
         "/projects",
@@ -364,8 +671,42 @@ def install_resource_routes(
     def projects(
         request: Request, cursor: str = "", limit: int = Query(50, ge=1, le=200)
     ) -> ResourcePage[MemoryRecord]:
-        """Проекты и задачи представлены типизированными записями долговременной памяти."""
-        return memories(request, cursor=cursor, limit=limit, projects_only=True)
+        """Возвращает только записи проектов, исключая задачи и обычную память."""
+        items, next_cursor = request.app.state.runtime.memory_store.list_entity(
+            user_id=owner(request), entity="project", cursor=cursor, limit=limit
+        )
+        return ResourcePage(items=items, next_cursor=next_cursor)
+
+    @router.get(
+        "/projects/{project_id}",
+        response_model=ProjectDetail,
+        tags=["Проекты"],
+        dependencies=[Depends(require_permission(Permission.MEMORY_READ))],
+    )
+    def project_detail(
+        project_id: str,
+        request: Request,
+        cursor: str = "",
+        limit: int = Query(50, ge=1, le=200),
+    ) -> ProjectDetail:
+        """Возвращает проект, страницу его задач и количество задач по статусам."""
+        project = project_record(request, project_id)
+        store = request.app.state.runtime.memory_store
+        tasks, next_cursor = store.list_entity(
+            user_id=owner(request),
+            entity="task",
+            parent_id=project_id,
+            cursor=cursor,
+            limit=limit,
+        )
+        counts = store.count_entity_statuses(
+            user_id=owner(request), entity="task", parent_id=project_id
+        )
+        return ProjectDetail(
+            project=project,
+            tasks=ResourcePage(items=tasks, next_cursor=next_cursor),
+            status_counts=counts,
+        )
 
     @router.get(
         "/multi-agent/runs",
@@ -452,6 +793,11 @@ def install_resource_routes(
     )
     def submit(payload: OperationRequest, request: Request) -> OperationRecord:
         """Создаёт ровно одну операцию для пары владелец/ключ идемпотентности."""
+        profile = service.catalog().get(payload.profile)
+        if profile is not None and profile.kind in {"multi-agent", "agent-compare"}:
+            AuthManager(config.security).authorize(
+                request.state.principal, Permission.CHAT
+            )
         try:
             return service.submit(owner(request), payload)
         except ValueError:
@@ -522,6 +868,7 @@ def install_resource_routes(
 
     @router.get(
         "/operations/{operation_id}/preview/{artifact_id}",
+        response_model=ArtifactPreview,
         tags=["Операции"],
         dependencies=[Depends(require_permission(Permission.OPERATION_READ))],
     )
@@ -531,7 +878,7 @@ def install_resource_routes(
         request: Request,
         offset: int = Query(0, ge=0),
         limit: int = Query(50, ge=1, le=200),
-    ) -> dict[str, Any]:
+    ) -> ArtifactPreview:
         """JSONL читается построчно, поэтому просмотр embedding-корпуса не загружает его целиком."""
         operation(request, operation_id)
         path = service.artifact(operation_id, artifact_id)
@@ -543,35 +890,49 @@ def install_resource_routes(
                     public_data(json.loads(line))
                     for line in itertools.islice(stream, offset, offset + limit + 1)
                 ]
-            return {
-                "items": rows[:limit],
-                "next_offset": offset + limit if len(rows) > limit else None,
-            }
+            return ArtifactPreview(
+                items=rows[:limit],
+                next_offset=offset + limit if len(rows) > limit else None,
+            )
         if path.suffix == ".json" and path.stat().st_size <= 2_000_000:
-            return {"data": public_data(json.loads(path.read_text(encoding="utf-8")))}
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if path.name == "manifest.json" and isinstance(data, dict):
+                data.pop("config", None)
+            return ArtifactPreview(data=public_data(data))
         raise HTTPException(413, "Для этого файла используйте скачивание.")
 
     @router.get(
         "/operations/{operation_id}/logs",
+        response_model=OperationLog,
         tags=["Операции"],
         dependencies=[Depends(require_permission(Permission.OPERATION_READ))],
     )
     def logs(
         operation_id: str, request: Request, offset: int = Query(0, ge=0)
-    ) -> dict[str, Any]:
+    ) -> OperationLog:
         """Отдаёт ограниченный блок сохранённого журнала с курсором в байтах."""
         operation(request, operation_id)
         path = service.job_dir(operation_id) / "execution.log"
         if not path.exists():
-            return {"text": "", "next_offset": offset}
+            return OperationLog(text="", next_offset=offset)
         with path.open("rb") as stream:
             stream.seek(offset)
             data = stream.read(65536)
             next_offset = stream.tell()
-        return {
-            "text": public_text(data.decode("utf-8", errors="replace")),
-            "next_offset": next_offset,
-        }
+        return OperationLog(
+            text=public_text(data.decode("utf-8", errors="replace")),
+            next_offset=next_offset,
+        )
+
+    @router.get(
+        "/knowledge/status",
+        response_model=KnowledgeStatus,
+        tags=["База знаний"],
+        dependencies=[Depends(require_permission(Permission.KNOWLEDGE_READ))],
+    )
+    def status(request: Request) -> KnowledgeStatus:
+        """Диагностирует текущий RAG без запуска embedding или нового подключения."""
+        return knowledge_status(request.app.state.runtime.rag_runtime)
 
     @router.get(
         "/knowledge/sources",
@@ -612,7 +973,22 @@ def install_resource_routes(
             if size > config.web.upload_max_bytes:
                 raise HTTPException(413, "Файл превышает лимит загрузки.")
             chunks.append(chunk)
-        return service.add_source(owner(request), filename, b"".join(chunks))
+        record = service.add_source(owner(request), filename, b"".join(chunks))
+        audit_mutation(request, action="knowledge.source.create", resource_id=record.id)
+        return record
+
+    @router.get(
+        "/knowledge/sources/{source_id}/metadata",
+        response_model=SourceRecord,
+        tags=["База знаний"],
+        dependencies=[Depends(require_permission(Permission.KNOWLEDGE_READ))],
+    )
+    def get_source_metadata(source_id: str, request: Request) -> SourceRecord:
+        """Возвращает карточку только принадлежащего пользователю источника."""
+        record = source_metadata(source_id, owner(request), service)
+        if record is None:
+            raise HTTPException(404, "Источник не найден.")
+        return record
 
     @router.get(
         "/knowledge/sources/{source_id}",
@@ -638,21 +1014,41 @@ def install_resource_routes(
     def delete_source(source_id: str, request: Request) -> None:
         """Не удаляет исходник, пока worker использует его для подготовки корпуса."""
         service.delete_source(source_id, owner(request))
+        audit_mutation(request, action="knowledge.source.delete", resource_id=source_id)
 
     @router.post(
         "/knowledge/search",
+        response_model=KnowledgeSearchResult,
         tags=["База знаний"],
         dependencies=[
             Depends(require_permission(Permission.KNOWLEDGE_READ)),
             Depends(require_permission(Permission.CHAT)),
         ],
     )
-    def search(payload: SearchInput, request: Request) -> dict[str, Any]:
+    def search(payload: SearchInput, request: Request) -> KnowledgeSearchResult:
         """Поиск вызывает только configured embedding-провайдер и проходит лимит платных запросов."""
         result = request.app.state.runtime.rag_runtime.retrieve(
             payload.query, top_k=payload.top_k
         )
-        return public_data(result.model_dump(mode="json"))
+        citations = [
+            KnowledgeCitation.model_validate(
+                {
+                    **citation.model_dump(mode="json"),
+                    "source_id": source_id_for_citation(
+                        citation.source, owner(request), service
+                    ),
+                }
+            )
+            for citation in result.citations
+        ]
+        return KnowledgeSearchResult.model_validate(
+            public_data(result.model_dump(mode="json", exclude={"citations"}))
+            | {
+                "citations": [
+                    public_data(item.model_dump(mode="json")) for item in citations
+                ]
+            }
+        )
 
     @router.get(
         "/integrations", tags=["Приложение"], dependencies=[Depends(authenticate)]
@@ -686,3 +1082,6 @@ def install_resource_routes(
         )
 
     app.include_router(router)
+    from agent_app.service.agent_operations import install_agent_operation_routes
+
+    install_agent_operation_routes(app, config, service, require_permission)

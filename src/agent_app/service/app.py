@@ -63,8 +63,10 @@ from agent_app.service.runtime import SupportApplicationRuntime
 from agent_app.service.auth import AuthManager, Permission, Principal
 from agent_app.service.accounts import AccountStore
 from agent_app.service.browser_auth import cookie_principal, install_browser_auth
+from agent_app.service.chat_store import ChatStore
+from agent_app.service.chat_routes import install_chat_routes
 from agent_app.service.operation_store import OperationStore
-from agent_app.service.operations import OperationService
+from agent_app.service.operations import OperationService, public_data
 from agent_app.service.resource_routes import install_resource_routes
 from agent_app.service.rate_limit import TokenBucketRateLimiter
 from agent_app.service.schemas import (
@@ -201,6 +203,7 @@ def create_app(
     accounts = AccountStore(database, config.web)
     operation_store = OperationStore(database, config.web)
     operation_service = OperationService(operation_store)
+    chat_store = ChatStore(database, config.web)
     a2a_handler = None
     mcp_server = (
         build_mcp_server(max_log_chars=config.tools.max_log_chars)
@@ -214,6 +217,7 @@ def create_app(
         if config.web.enabled:
             accounts.initialize()
             operation_store.initialize()
+            chat_store.initialize()
         app.state.runtime = runtime or SupportApplicationRuntime(
             config,
             database=database,
@@ -743,6 +747,12 @@ def create_app(
             ),
             authentication=AppAuthenticationConfig(
                 browser_session_enabled=config.web.enabled,
+                local_login_enabled=config.web.local_login_enabled,
+                oidc_login_enabled=config.web.enabled and config.web.oidc.enabled,
+                oidc_label=config.web.oidc.label,
+                oidc_start_url="/v1/auth/oidc/start"
+                if config.web.oidc.enabled
+                else None,
                 api_key_enabled=config.security.require_api_key,
                 jwt_enabled=config.security.jwt_enabled,
                 user_scope_enforced=config.security.enforce_user_scope,
@@ -752,6 +762,7 @@ def create_app(
                 upload_max_bytes=config.web.upload_max_bytes,
                 operation_timeout_seconds=config.web.operation_timeout_seconds,
                 max_history_messages=config.agent.max_history_messages,
+                max_summary_chars=config.agent.max_summary_chars,
                 rate_limit_enabled=rate_limit_enabled,
                 rate_limit_requests_per_minute=(
                     config.security.rate_limit_requests_per_minute
@@ -1072,18 +1083,49 @@ def create_app(
         dependencies=[Depends(require_permission(Permission.CHAT))],
     )
     def chat_stream(request: Request, payload: ChatRequest) -> StreamingResponse:
-        """Гарантирует интерактивную потоковую передачу ответов агента с событиями и метаданными для поддержки real-time UI и автоматизации."""
+        """Принимает ход один раз и передаёт started, затем целый результат без token streaming."""
         _validate_message_size(payload.message, config)
         message = inspect_request(request, payload)
 
         request_id = request.state.request_id
+        turn = None
+        is_new = True
+        if payload.message_id is not None:
+            if not config.web.enabled:
+                raise HTTPException(503, "Архив web-диалогов отключён.")
+            turn, is_new = chat_store.begin_turn(
+                user_id=payload.user_id,
+                session_id=payload.session_id,
+                message_id=str(payload.message_id),
+                message=message,
+                request_id=request_id,
+            )
+            if not is_new and turn.status == "pending":
+                raise HTTPException(
+                    409, "Запрос уже принят. Проверьте сохранённую историю."
+                )
 
         def events():
-            """Гарантирует потоковую передачу статуса и результата диалога для интерактивных клиентов с учётом аудита и метрик."""
+            """Сохраняет публичный ответ до отправки result, чтобы обрыв соединения не терял историю."""
             stream_started = perf_counter()
             stream_status = "200"
             try:
-                yield _sse("started", {"request_id": request_id})
+                yield _sse(
+                    "started", {"request_id": turn.request_id if turn else request_id}
+                )
+                if turn is not None and not is_new:
+                    if turn.response is not None:
+                        yield _sse("result", turn.response)
+                    else:
+                        yield _sse(
+                            "error",
+                            {
+                                "request_id": turn.request_id,
+                                "code": "previous_request_failed",
+                                "message": "Предыдущий запрос не завершился успешно.",
+                            },
+                        )
+                    return
                 result, duration_ms = request.app.state.runtime.ask(
                     user_id=payload.user_id,
                     session_id=payload.session_id,
@@ -1109,6 +1151,19 @@ def create_app(
                     guardrail_action=guardrail_action,
                     review_id=review_id,
                 )
+                # Архив хранит только публичный контракт. Удержанный ответ не должен
+                # раскрываться через trace или tool output до решения человека.
+                response = ChatResponse.model_validate(
+                    public_data(response.model_dump(mode="json"))
+                )
+                if guardrail_action in {"review", "block"}:
+                    response = response.model_copy(update={"trace": None})
+                if turn is not None:
+                    chat_store.finish_turn(
+                        payload.user_id,
+                        str(payload.message_id),
+                        response.model_dump(mode="json"),
+                    )
                 retrieval_status = (
                     result.retrieval.status if result.retrieval else "not_used"
                 )
@@ -1117,6 +1172,17 @@ def create_app(
             except Exception:
                 stream_status = "500"
                 LOGGER.exception("Ошибка выполнения SSE-запроса %s", request_id)
+                if turn is not None:
+                    try:
+                        chat_store.fail_turn(
+                            payload.user_id,
+                            str(payload.message_id),
+                            "Не удалось выполнить запрос агента.",
+                        )
+                    except Exception:
+                        LOGGER.exception(
+                            "Не удалось сохранить ошибку хода %s", request_id
+                        )
                 yield _sse(
                     "error",
                     {
@@ -1369,6 +1435,14 @@ def create_app(
         )
         return Response(generate_latest(registry), media_type=CONTENT_TYPE_LATEST)
 
+    # SDK A2A добавляет Mount /{tenant}; все маршруты приложения должны
+    # предшествовать этому catch-all, иначе /v1/auth и /v1/admin получат 404.
+    install_browser_auth(app, config, accounts, authenticate, require_permission)
+    install_resource_routes(
+        app, config, operation_service, require_permission, authenticate
+    )
+    install_chat_routes(app, config, chat_store, require_permission)
+
     if config.multi_agent.enabled and config.multi_agent.protocols.a2a_enabled:
         configured_base_url = os.getenv("SUPPORT_PUBLIC_BASE_URL")
         public_host = (
@@ -1394,10 +1468,6 @@ def create_app(
             database=database,
         )
 
-    install_browser_auth(app, config, accounts, authenticate, require_permission)
-    install_resource_routes(
-        app, config, operation_service, require_permission, authenticate
-    )
     return app
 
 

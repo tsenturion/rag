@@ -18,6 +18,7 @@ from agent_app.service.accounts import (
     UserUpdate,
 )
 from agent_app.service.operation_store import OperationRequest, OperationStore
+from agent_app.service.chat_store import ChatStore
 from agent_app.service.web_config import WebConfig
 
 
@@ -68,6 +69,55 @@ def test_accounts_shared_between_pg_workers_and_revoked(pg_web):
     with pytest.raises(HTTPException) as expired:
         first.session(token)
     assert expired.value.status_code == 401
+
+
+def test_chat_archive_pg_claim_and_restore_between_workers(pg_web):
+    """Один message UUID занимает ход один раз, а другой worker читает сохранённый ответ."""
+    database, config = pg_web
+    first, second = ChatStore(database, config), ChatStore(database, config)
+    first.initialize()
+    second.initialize()
+    conversation = first.create("alice")
+    message_id = str(uuid4())
+
+    def begin(store):
+        """Конкурирующие API worker пытаются сохранить один и тот же ход."""
+        return store.begin_turn(
+            user_id="alice",
+            session_id=conversation.id,
+            message_id=message_id,
+            message="Проверь заявку",
+            request_id="chat-request",
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        claims = list(executor.map(begin, (first, second)))
+    assert sum(created for _record, created in claims) == 1
+    payload = {
+        "answer": "Заявка проверена",
+        "user_id": "alice",
+        "session_id": str(conversation.id),
+        "request_id": "chat-request",
+        "duration_ms": 20,
+        "guardrail_action": "allow",
+    }
+    first.finish_turn("alice", message_id, payload)
+    restored = second.detail("alice", conversation.id)
+    assert [item.role for item in restored.messages] == ["user", "assistant"]
+    assert restored.messages[-1].response.answer == "Заявка проверена"
+    assert restored.active_turn is None
+    _record, created = second.begin_turn(
+        user_id="alice",
+        session_id=conversation.id,
+        message_id=message_id,
+        message="Проверь заявку",
+        request_id="different-request",
+    )
+    assert not created
+    second.delete("alice", conversation.id)
+    with pytest.raises(HTTPException) as missing:
+        first.detail("alice", conversation.id)
+    assert missing.value.status_code == 404
 
 
 def test_pg_queue_claim_capacity_and_cancellation(pg_web):

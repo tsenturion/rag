@@ -28,6 +28,9 @@ TABLE_SOURCES = (
     ("guardrails.review_sqlite_path", "human_reviews", "id"),
     ("multi_agent.protocols.a2a_task_store_path", "a2a_tasks", "task_id"),
     ("web.sqlite_path", "web_users", "username"),
+    ("web.sqlite_path", "web_oidc_identities", "issuer, subject"),
+    ("web.sqlite_path", "web_conversations", "id"),
+    ("web.sqlite_path", "web_chat_messages", "id"),
     ("web.sqlite_path", "web_sources", "id"),
     ("web.sqlite_path", "web_operations", "id"),
     ("web.sqlite_path", "web_operation_definitions", "id"),
@@ -72,9 +75,11 @@ def _initialize_schema(
     SecurityAuditStore(config.guardrails.audit_sqlite_path, database=database)
     HumanReviewStore(config.guardrails.review_sqlite_path, database=database)
     from agent_app.service.accounts import AccountStore
+    from agent_app.service.chat_store import ChatStore
     from agent_app.service.operation_store import OperationStore
 
     AccountStore(database, config.web).initialize()
+    ChatStore(database, config.web).initialize()
     OperationStore(database, config.web).initialize()
     a2a_store = A2ATaskStore(
         config.multi_agent.protocols.a2a_task_store_path,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import threading
+from datetime import datetime, timezone
 from time import perf_counter
 from typing import Any, Callable
 
@@ -11,8 +12,9 @@ import tiktoken
 from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from agent_app.currency import CBRCurrencyConverter, CurrencyConversionResult
-from agent_app.multi_agent.models import UsageMetrics
+from agent_app.multi_agent.models import LLMCallRecord, UsageMetrics
 from agent_app.multi_agent.llm_routing import LLMRoute
+from agent_app.support.security import redact_local_paths, redact_secrets
 
 
 class LLMCallTracker:
@@ -46,6 +48,7 @@ class LLMCallTracker:
         self._lock = threading.RLock()
         self._invoke_locks: dict[int, threading.RLock] = {}
         self._usage = UsageMetrics()
+        self._calls: list[LLMCallRecord] = []
         self._inflight_reserved_tokens = 0
 
     def invoke(self, messages: list[Any], role: str) -> str:
@@ -99,6 +102,7 @@ class LLMCallTracker:
                     f"limit={self.token_budget}"
                 )
             self._inflight_reserved_tokens += reserved_tokens
+        started_at = datetime.now(timezone.utc)
         started = perf_counter()
         try:
             target: Any = llm
@@ -122,6 +126,7 @@ class LLMCallTracker:
                             llm.bound_tools = previous_tools
             else:
                 response = target.invoke(messages)
+            finished_at = datetime.now(timezone.utc)
             duration_ms = (perf_counter() - started) * 1000
             content = self._content(response)
             output_contract = self._output_contract_text(response, content)
@@ -152,6 +157,23 @@ class LLMCallTracker:
             self._inflight_reserved_tokens -= reserved_tokens
             updated_usage = self._usage.add(delta)
             self._usage = updated_usage
+            metadata = getattr(response, "response_metadata", None) or {}
+            effective_model = (
+                metadata.get("model_name")
+                or metadata.get("model")
+                or getattr(llm, "active_model", None)
+                or model
+            )
+            self._calls.append(
+                LLMCallRecord(
+                    role=role,
+                    provider=route.provider if route is not None else "unknown",
+                    model=redact_local_paths(redact_secrets(str(effective_model))),
+                    started_at=started_at,
+                    finished_at=finished_at,
+                    usage=delta,
+                )
+            )
             if (
                 self.token_budget is not None
                 and updated_usage.total_tokens + self._inflight_reserved_tokens
@@ -169,6 +191,11 @@ class LLMCallTracker:
         """Гарантирует получение согласованной копии накопленной метрики использования LLM для анализа или мониторинга."""
         with self._lock:
             return self._usage.model_copy(deep=True)
+
+    def call_records(self) -> list[LLMCallRecord]:
+        """Возвращает только завершённые обращения к модели."""
+        with self._lock:
+            return [call.model_copy(deep=True) for call in self._calls]
 
     def delta_since(self, before: UsageMetrics) -> UsageMetrics:
         """Вычисляет разницу метрик использования LLM между двумя моментами времени для отслеживания инкрементальных затрат."""

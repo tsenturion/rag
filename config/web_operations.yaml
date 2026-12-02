@@ -2,7 +2,7 @@
 prepare:
   title: Подготовка документов
   kind: prepare
-  config: default.yaml
+  config: web_preparation.yaml
 chunk-openai:
   title: Чанкинг для OpenAI
   kind: chunk
@@ -53,6 +53,30 @@ scenarios-openai:
   kind: scenarios
   config: agent_openai.yaml
   suite: agent_scenarios.yaml
+multi-agent-openai:
+  title: Мультиагент OpenAI
+  kind: multi-agent
+  config: multi_agent_openai.yaml
+multi-agent-gigachat:
+  title: Мультиагент GigaChat
+  kind: multi-agent
+  config: multi_agent_gigachat.yaml
+multi-agent-local:
+  title: Мультиагент локальной модели
+  kind: multi-agent
+  config: multi_agent_local.yaml
+agent-compare-openai:
+  title: Сравнение агентов OpenAI
+  kind: agent-compare
+  config: multi_agent_openai.yaml
+agent-compare-gigachat:
+  title: Сравнение агентов GigaChat
+  kind: agent-compare
+  config: multi_agent_gigachat.yaml
+agent-compare-local:
+  title: Сравнение агентов локальной модели
+  kind: agent-compare
+  config: multi_agent_local.yaml
 tuning-inspect:
   title: Проверка устройства для обучения
   kind: tuning-inspect

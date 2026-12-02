@@ -14,7 +14,9 @@ export function resolveRouteAccess(to: RouteTarget, auth: AuthState) {
   if (to.path === '/unavailable') return true
   if (to.name === 'login') return auth.authenticated ? '/conversations' : true
   if (!auth.authenticated) return { name: 'login', query: { next: to.path } }
-  const screen = screens.find((item) => item.path === to.path)
+  const screen = screens.find(
+    (item) => item.path === to.path || to.path.startsWith(item.path + '/'),
+  )
   if (
     screen &&
     !canAccess(screen, auth.principal?.permissions || [], auth.config?.features || {})
@@ -29,7 +31,11 @@ export const router = createRouter({
   routes: [
     { path: '/', redirect: '/conversations' },
     { path: '/login', name: 'login', component: () => import('../pages/LoginPage.vue') },
-    { path: '/conversations', component: () => import('../pages/ConversationsPage.vue') },
+    { path: '/account', component: () => import('../pages/AccountPage.vue') },
+    {
+      path: '/conversations/:conversationId?',
+      component: () => import('../pages/ConversationsPage.vue'),
+    },
     { path: '/knowledge', component: () => import('../pages/KnowledgePage.vue') },
     { path: '/incidents', component: () => import('../pages/IncidentsPage.vue') },
     { path: '/memory', component: () => import('../pages/MemoryPage.vue') },

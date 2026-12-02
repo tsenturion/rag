@@ -14,7 +14,7 @@ from agent_app.multi_agent.models import (
     MultiAgentRunResult,
 )
 from rag_prep.mlflow_uri import (
-    ensure_mlflow_tracking_parent,
+    configure_mlflow_experiment,
     resolve_mlflow_tracking_uri,
 )
 
@@ -126,9 +126,7 @@ class MultiAgentTracker:
         """Записывает параметры, метрики и артефакты в MLflow, не прерывая основной запуск при ошибке трекинга."""
         try:
             tracking_uri = self._tracking_uri()
-            ensure_mlflow_tracking_parent(tracking_uri)
-            mlflow.set_tracking_uri(tracking_uri)
-            mlflow.set_experiment(self.config.mlflow_experiment)
+            configure_mlflow_experiment(tracking_uri, self.config.mlflow_experiment)
             with mlflow.start_run(
                 run_name=run_name,
                 nested=mlflow.active_run() is not None,

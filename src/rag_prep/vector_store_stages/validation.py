@@ -104,7 +104,11 @@ class QdrantValidationStage:
             embeddings_count=len(embedded_chunks),
             empty_embeddings_count=int(not embedded_chunks),
             collection_points_count=collection_count,
-            count_mismatch=abs(count_delta),
+            # Дополнительные точки ожидаемы при публикации партии. Проверка всех
+            # ожидаемых ID/payload/vector ниже остаётся обязательной в обоих режимах.
+            count_mismatch=abs(count_delta)
+            if self.config.validation_scope == "snapshot"
+            else max(-count_delta, 0),
             count_delta=count_delta,
             extra_points_count=max(count_delta, 0),
             missing_points_count=max(-count_delta, 0),

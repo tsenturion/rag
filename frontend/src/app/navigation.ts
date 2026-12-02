@@ -4,6 +4,7 @@ type Feature = keyof components['schemas']['AppFeatureFlags']
 export type Screen = { path: string; title: string; permission: string; feature?: Feature }
 
 export const screens: Screen[] = [
+  { path: '/account', title: 'Учётная запись', permission: 'session:read' },
   { path: '/conversations', title: 'Диалоги', permission: 'session:read' },
   {
     path: '/knowledge',
@@ -60,7 +61,11 @@ export function canAccess(
 }
 
 export function safeReturnPath(value: unknown) {
-  return typeof value === 'string' && screens.some((screen) => screen.path === value)
+  return typeof value === 'string' &&
+    (screens.some((screen) => screen.path === value) ||
+      /^\/conversations\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(
+        value,
+      ))
     ? value
     : '/conversations'
 }

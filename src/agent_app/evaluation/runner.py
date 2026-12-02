@@ -24,6 +24,7 @@ from agent_app.evaluation.models import (
 from agent_app.guardrails import HumanReviewStore
 from agent_app.multi_agent.usage import estimate_mode_usage
 from agent_app.service.runtime import SupportApplicationRuntime
+from rag_prep.mlflow_uri import configure_mlflow_experiment
 
 
 class RuntimeEvaluationExecutor:
@@ -204,8 +205,9 @@ class EvaluationRunner:
         config = self.config.evaluation
         if not config.mlflow_enabled:
             return
-        mlflow.set_tracking_uri(config.mlflow_tracking_uri)
-        mlflow.set_experiment(config.mlflow_experiment)
+        configure_mlflow_experiment(
+            config.mlflow_tracking_uri, config.mlflow_experiment
+        )
         with mlflow.start_run(run_name=report.run_id):
             mlflow.log_params(
                 {

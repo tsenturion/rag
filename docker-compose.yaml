@@ -1,4 +1,27 @@
 services:
+  identity-provider:
+    image: quay.io/keycloak/keycloak:26.8.0
+    profiles: ["identity"]
+    restart: unless-stopped
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USER:-identity-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
+      KC_HOSTNAME: http://127.0.0.1:8090
+      KC_HEALTH_ENABLED: "true"
+      SUPPORT_OIDC_CLIENT_SECRET: ${SUPPORT_OIDC_CLIENT_SECRET:-}
+      KEYCLOAK_DEMO_USERNAME: ${KEYCLOAK_DEMO_USERNAME:-engineer.demo}
+      KEYCLOAK_DEMO_PASSWORD: ${KEYCLOAK_DEMO_PASSWORD:-}
+    ports:
+      - "127.0.0.1:8090:8080"
+    volumes:
+      - identity_data:/opt/keycloak/data
+      - type: bind
+        source: ./config/identity/rag-realm.json
+        target: /opt/keycloak/data/import/rag-realm.json
+        read_only: true
+        bind:
+          create_host_path: false
   qdrant:
     image: qdrant/qdrant:v1.18.0@sha256:b3063c673f3973877c038eeecc392bad5011f072ee7892b56c9a8e204a3bdea9
     restart: unless-stopped
@@ -52,7 +75,7 @@ services:
       SUPPORT_CORS_ORIGINS: ${SUPPORT_CORS_ORIGINS:-http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173}
       SUPPORT_LOG_DIR: /app/data/logs
     ports:
-      - "127.0.0.1:8000:8000"
+      - "127.0.0.1:${SUPPORT_HTTP_PORT:-8000}:8000"
     volumes: &support_volumes
       - agent_data:/app/data/agent
       - multi_agent_data:/app/data/multi_agent
@@ -82,10 +105,12 @@ services:
         condition: service_healthy
 
   web-worker:
-    image: rag-support-agent:latest
+    image: rag-knowledge-worker:latest
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: Dockerfile.knowledge-worker
+      additional_contexts:
+        service_base: service:support-agent
     profiles: ["web-operations"]
     restart: unless-stopped
     env_file: [.env]
@@ -274,7 +299,12 @@ services:
     restart: unless-stopped
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     volumes:
-      - ./observability/otel-collector.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - type: bind
+        source: ./observability/otel-collector.yaml
+        target: /etc/otelcol-contrib/config.yaml
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:4317:4317"
       - "127.0.0.1:4318:4318"
@@ -299,8 +329,18 @@ services:
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=7d
     volumes:
-      - ./observability/prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
-      - ./observability/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - type: bind
+        source: ./observability/prometheus.yaml
+        target: /etc/prometheus/prometheus.yaml
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./observability/alerts.yaml
+        target: /etc/prometheus/alerts.yaml
+        read_only: true
+        bind:
+          create_host_path: false
       - prometheus_data:/prometheus
     secrets:
       - support_service_api_key
@@ -315,7 +355,12 @@ services:
     restart: unless-stopped
     command: ["--config.file=/etc/alertmanager/alertmanager.yaml"]
     volumes:
-      - ./observability/alertmanager.yaml:/etc/alertmanager/alertmanager.yaml:ro
+      - type: bind
+        source: ./observability/alertmanager.yaml
+        target: /etc/alertmanager/alertmanager.yaml
+        read_only: true
+        bind:
+          create_host_path: false
       - alertmanager_data:/alertmanager
     ports:
       - "127.0.0.1:9093:9093"
@@ -367,7 +412,12 @@ services:
     volumes:
       - camunda_engine:/usr/local/camunda/data
       - camunda_data:/usr/local/camunda/camunda-data
-      - ./config/camunda/application-h2.yaml:/usr/local/camunda/config/application.yaml:ro
+      - type: bind
+        source: ./config/camunda/application-h2.yaml
+        target: /usr/local/camunda/config/application.yaml
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
       test:
         - CMD-SHELL
@@ -454,6 +504,7 @@ services:
       retries: 5
 
 volumes:
+  identity_data:
   qdrant_data:
   postgres_data:
   agent_data:

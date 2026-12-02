@@ -9,6 +9,14 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field
 
 from agent_app.memory.store import MemoryStore
+from agent_app.support.projects import (
+    CreateProjectInput as ProjectCreatePayload,
+    TaskInput as ProjectTaskPayload,
+    create_project as save_project,
+    create_task as save_task,
+    update_task as change_task,
+    UpdateTaskInput as ProjectTaskUpdatePayload,
+)
 
 TaskStatus = Literal["todo", "in_progress", "blocked", "done"]
 
@@ -69,25 +77,17 @@ def project_tools(
         deadline: str | None = None,
     ) -> str:
         """Гарантирует создание и сохранение новой проектной записи с уникальным ключом и метаданными в памяти пользователя."""
-        key = _project_key(project_name)
-        value = _project_value(project_name=project_name, goal=goal, deadline=deadline)
-        record = store.save(
-            user_id=user_id,
-            # Проекты живут дольше одного диалога и принадлежат пользователю.
-            session_id=None,
-            memory_type="note",
-            key=key,
-            value=value,
-            tags=["project", _slug(project_name)],
-            importance=5,
-            source="tool",
-            metadata={
-                "project_name": project_name,
-                "goal": goal,
-                "deadline": deadline,
-                "entity": "project",
-            },
-        )
+        try:
+            record = save_project(
+                store,
+                user_id=user_id,
+                payload=ProjectCreatePayload(
+                    project_name=project_name, goal=goal, deadline=deadline
+                ),
+                source="tool",
+            )
+        except ValueError:
+            return _json({"status": "conflict", "project_name": project_name})
         return _json({"status": "saved", "record": record.model_dump(mode="json")})
 
     def create_task(
@@ -98,32 +98,32 @@ def project_tools(
         owner: str | None = None,
     ) -> str:
         """Создаёт и сохраняет задачу проекта с гарантией уникальности по названию и статусу, обеспечивая её доступность для последующего управления и отчётности."""
-        key = _task_key(project_name, task_title)
-        value = _task_value(
-            project_name=project_name,
-            task_title=task_title,
-            status=status,
-            due_date=due_date,
-            owner=owner,
-        )
-        record = store.save(
+        project = store.find_by_key(
             user_id=user_id,
+            key=_project_key(project_name),
+            memory_type="note",
             session_id=None,
-            memory_type="task",
-            key=key,
-            value=value,
-            tags=["project_task", _slug(project_name), status],
-            importance=4,
-            source="tool",
-            metadata={
-                "project_name": project_name,
-                "task_title": task_title,
-                "status": status,
-                "due_date": due_date,
-                "owner": owner,
-                "entity": "task",
-            },
         )
+        if project is None or project.metadata.get("entity") != "project":
+            return _json({"status": "not_found", "project_name": project_name})
+        try:
+            record = save_task(
+                store,
+                user_id=user_id,
+                project=project,
+                payload=ProjectTaskPayload(
+                    task_title=task_title, status=status, due_date=due_date, owner=owner
+                ),
+                source="tool",
+            )
+        except ValueError:
+            return _json(
+                {
+                    "status": "conflict",
+                    "project_name": project_name,
+                    "task_title": task_title,
+                }
+            )
         return _json({"status": "saved", "record": record.model_dump(mode="json")})
 
     def update_task_status(
@@ -132,12 +132,26 @@ def project_tools(
         status: TaskStatus,
     ) -> str:
         """Обновляет статус существующей задачи проекта с проверкой наличия, гарантируя актуальность состояния задачи в системе."""
-        key = _task_key(project_name, task_title)
-        record = store.find_by_key(
+        project = store.find_by_key(
             user_id=user_id,
-            key=key,
-            memory_type="task",
+            key=_project_key(project_name),
+            memory_type="note",
             session_id=None,
+        )
+        if project is None:
+            return _json(
+                {
+                    "status": "not_found",
+                    "project_name": project_name,
+                    "task_title": task_title,
+                }
+            )
+        tasks, _ = store.list_entity(
+            user_id=user_id, entity="task", parent_id=project.id, limit=10000
+        )
+        record = next(
+            (task for task in tasks if task.metadata.get("task_title") == task_title),
+            None,
         )
         if record is None:
             return _json(
@@ -147,21 +161,12 @@ def project_tools(
                     "task_title": task_title,
                 }
             )
-        metadata = dict(record.metadata)
-        metadata["status"] = status
-        value = _task_value(
-            project_name=project_name,
-            task_title=task_title,
-            status=status,
-            due_date=metadata.get("due_date"),
-            owner=metadata.get("owner"),
-        )
-        updated = store.update(
-            record.id,
+        updated = change_task(
+            store,
             user_id=user_id,
-            value=value,
-            tags=["project_task", _slug(project_name), status],
-            metadata=metadata,
+            task=record,
+            payload=ProjectTaskUpdatePayload(status=status),
+            updated_via="tool",
         )
         return _json({"status": "updated", "record": updated.model_dump(mode="json")})
 

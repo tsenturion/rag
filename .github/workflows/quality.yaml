@@ -57,6 +57,16 @@ jobs:
           python -m pip_audit --requirement requirements.txt
           python -m pip_audit --requirement requirements-service.txt
           python -m pip_audit --requirement requirements-code-runner.txt
+          python -m pip_audit --requirement requirements-knowledge-worker.txt
+
+      - name: Подготовить словари для тестов чанкинга
+        shell: bash
+        run: |
+          # NLTK не доверяет каталогу словарей LlamaIndex в общем Python runner.
+          export NLTK_DATA="$HOME/nltk_data"
+          install -d -m 0700 "$NLTK_DATA"
+          python -c 'import nltk, os; nltk.download(["stopwords", "punkt_tab"], download_dir=os.environ["NLTK_DATA"], quiet=True, raise_on_error=True)'
+          printf 'NLTK_DATA=%s\n' "$NLTK_DATA" >> "$GITHUB_ENV"
 
       - name: Выполнить весь доступный набор тестов
         run: |
@@ -78,8 +88,7 @@ jobs:
         working-directory: frontend
         run: |
           npm ci
-          npm run api:generate
-          git diff --exit-code -- src/shared/api/schema.d.ts
+          npm run api:check
 
       - name: Сохранить отчёт тестов
         if: always()
@@ -134,7 +143,7 @@ jobs:
       - name: Собрать и запустить сервис
         shell: bash
         run: |
-          docker compose --profile orchestration build support-agent code-runner
+          docker compose --profile orchestration --profile web-operations build support-agent code-runner web-worker
           docker compose --profile orchestration up -d qdrant postgres code-runner rabbitmq redis
           for attempt in {1..60}; do
             if curl --fail --silent http://127.0.0.1:6333/readyz >/dev/null; then

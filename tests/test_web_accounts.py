@@ -237,9 +237,18 @@ class WebAccountsTest(unittest.TestCase):
                     json={"username": "unknown", "password": "incorrect-password-123"},
                 )
                 self.assertEqual(first.status_code, 401)
-                limited = client.post(
+                second = client.post(
                     "/v1/auth/login",
                     json={"username": "unknown", "password": "incorrect-password-123"},
+                )
+                self.assertEqual(second.status_code, 401)
+                # Смена имени не обходит общий лимит неудачных входов с IP.
+                limited = client.post(
+                    "/v1/auth/login",
+                    json={
+                        "username": "another-unknown",
+                        "password": "incorrect-password-123",
+                    },
                 )
                 self.assertEqual(limited.status_code, 429)
                 self.assertIn("Retry-After", limited.headers)

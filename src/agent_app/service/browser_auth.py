@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import secrets
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response, Query
 
 from agent_app.service.accounts import (
     AccountStore,
@@ -13,8 +13,36 @@ from agent_app.service.accounts import (
     UserAccount,
     UserCreate,
     UserUpdate,
+    SessionInfo,
+    PasswordChange,
 )
 from agent_app.service.auth import Permission, Principal
+
+
+def set_browser_cookie(response: Response, accounts: AccountStore, token: str) -> None:
+    """Выдаёт одинаковую защищённую cookie после локального входа и OIDC callback."""
+    response.set_cookie(
+        accounts.config.cookie_name,
+        token,
+        httponly=True,
+        secure=accounts.config.cookie_secure,
+        samesite="lax",
+        max_age=accounts.config.session_ttl_seconds,
+        path="/",
+    )
+    response.headers["Cache-Control"] = "no-store"
+
+
+def clear_browser_cookie(response: Response, accounts: AccountStore) -> None:
+    """Удаляет cookie с тем же scope, с которым она была выдана."""
+    response.delete_cookie(
+        accounts.config.cookie_name,
+        path="/",
+        secure=accounts.config.cookie_secure,
+        httponly=True,
+        samesite="lax",
+    )
+    response.headers["Cache-Control"] = "no-store"
 
 
 def cookie_principal(request: Request, accounts: AccountStore) -> Principal:
@@ -23,7 +51,7 @@ def cookie_principal(request: Request, accounts: AccountStore) -> Principal:
     session = accounts.session(token)
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
         supplied = request.headers.get("X-CSRF-Token", "")
-        if not secrets.compare_digest(supplied, session.csrf_token):
+        if not secrets.compare_digest(supplied.encode(), session.csrf_token.encode()):
             raise HTTPException(403, "Некорректный CSRF-токен.")
     return accounts.principal(session)
 
@@ -48,6 +76,8 @@ def install_browser_auth(
         payload: LoginRequest, request: Request, response: Response
     ) -> BrowserSession:
         """Проверяет origin до выдачи host-only HttpOnly cookie с фиксированным сроком."""
+        if not config.web.local_login_enabled:
+            raise HTTPException(403, "Вход по локальному паролю отключён.")
         origin = request.headers.get("Origin")
         allowed = {str(request.base_url).rstrip("/"), *config.service.cors_origins}
         if config.service.public_base_url:
@@ -62,16 +92,7 @@ def install_browser_auth(
         previous = request.cookies.get(config.web.cookie_name)
         if previous:
             accounts.logout(previous)
-        response.set_cookie(
-            config.web.cookie_name,
-            token,
-            httponly=True,
-            secure=config.web.cookie_secure,
-            samesite="lax",
-            max_age=config.web.session_ttl_seconds,
-            path="/",
-        )
-        response.headers["Cache-Control"] = "no-store"
+        set_browser_cookie(response, accounts, token)
         return session
 
     @app.get(
@@ -94,13 +115,61 @@ def install_browser_auth(
     def logout(request: Request, response: Response) -> None:
         """Отзывает cookie в БД и очищает её в браузере."""
         accounts.logout(request.cookies.get(config.web.cookie_name, ""))
-        response.delete_cookie(
-            config.web.cookie_name,
-            path="/",
-            secure=config.web.cookie_secure,
-            httponly=True,
-            samesite="lax",
+        clear_browser_cookie(response, accounts)
+
+    @app.get(
+        "/v1/auth/sessions",
+        response_model=list[SessionInfo],
+        tags=["Приложение"],
+        dependencies=[Depends(enabled), Depends(authenticate)],
+    )
+    def own_sessions(request: Request) -> list[SessionInfo]:
+        """Пользователь получает только собственные устройства независимо от административных прав."""
+        return accounts.sessions(
+            request.state.principal.subject,
+            request.cookies.get(config.web.cookie_name, ""),
         )
+
+    @app.delete(
+        "/v1/auth/sessions/{session_id}",
+        status_code=204,
+        tags=["Приложение"],
+        dependencies=[Depends(enabled), Depends(authenticate)],
+    )
+    def revoke_session(session_id: str, request: Request, response: Response) -> None:
+        """Owner scope предотвращает отзыв чужой сессии по известному ID."""
+        token = request.cookies.get(config.web.cookie_name, "")
+        current = any(
+            item.id == session_id and item.current
+            for item in accounts.sessions(request.state.principal.subject, token)
+        )
+        accounts.revoke(session_id, request.state.principal.subject)
+        if current:
+            clear_browser_cookie(response, accounts)
+
+    @app.post(
+        "/v1/auth/logout-all",
+        status_code=204,
+        tags=["Приложение"],
+        dependencies=[Depends(enabled), Depends(authenticate)],
+    )
+    def logout_all(request: Request, response: Response) -> None:
+        """Отзывает все устройства этой identity и немедленно удаляет текущую cookie."""
+        accounts.revoke_all(request.state.principal.subject)
+        clear_browser_cookie(response, accounts)
+
+    @app.post(
+        "/v1/auth/password",
+        status_code=204,
+        tags=["Приложение"],
+        dependencies=[Depends(enabled), Depends(authenticate)],
+    )
+    def change_password(
+        payload: PasswordChange, request: Request, response: Response
+    ) -> None:
+        """После смены локального пароля требуется повторный вход на всех устройствах."""
+        accounts.change_password(request.state.principal.subject, payload)
+        clear_browser_cookie(response, accounts)
 
     @app.get(
         "/v1/admin/users",
@@ -111,9 +180,11 @@ def install_browser_auth(
             Depends(require_permission(Permission.ADMIN_WRITE)),
         ],
     )
-    def users(after: str = "") -> list[UserAccount]:
+    def users(
+        after: str = "", limit: int = Query(50, ge=1, le=200)
+    ) -> list[UserAccount]:
         """Возвращает следующую страницу пользователей без хешей паролей."""
-        return accounts.list(after=after)
+        return accounts.list(after=after, limit=limit)
 
     @app.post(
         "/v1/admin/users",
@@ -150,3 +221,7 @@ def install_browser_auth(
                 409, "Нельзя отозвать собственный административный доступ."
             )
         return accounts.update(username, payload)
+
+    from agent_app.service.oidc import install_oidc
+
+    install_oidc(app, config, accounts, enabled)

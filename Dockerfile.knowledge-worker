@@ -1,0 +1,19 @@
+FROM service_base
+
+USER root
+ENV NLTK_DATA=/usr/local/share/nltk_data
+
+COPY requirements-knowledge-worker.txt ./
+RUN python -m pip install --requirement requirements-knowledge-worker.txt
+
+# Словари остаются доступны приложению для чтения, но не для записи.
+RUN install -d -m 0755 "$NLTK_DATA" \
+    && python -c 'import nltk, os; nltk.download(["stopwords", "punkt_tab"], download_dir=os.environ["NLTK_DATA"], quiet=True, raise_on_error=True)'
+
+# LlamaIndex требует setuptools >=80.9, а установленный PyTorch — <82.
+RUN python -m pip install setuptools==80.9.0 RestrictedPython==8.4 && python -m pip check
+
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+
+USER app

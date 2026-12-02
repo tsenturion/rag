@@ -1,0 +1,50 @@
+{
+  "realm": "rag",
+  "displayName": "Инженерная поддержка",
+  "enabled": true,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
+  "sslRequired": "none",
+  "roles": {
+    "realm": [{ "name": "support-engineer", "description": "Инженер поддержки" }]
+  },
+  "clients": [
+    {
+      "clientId": "rag-support",
+      "name": "Сервис инженерной поддержки",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "secret": "${SUPPORT_OIDC_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["http://127.0.0.1:8000/v1/auth/oidc/callback"],
+      "webOrigins": ["http://127.0.0.1:5173"],
+      "protocolMappers": [{
+        "name": "realm-roles",
+        "protocol": "openid-connect",
+        "protocolMapper": "oidc-usermodel-realm-role-mapper",
+        "config": {
+          "multivalued": "true",
+          "claim.name": "realm_access.roles",
+          "jsonType.label": "String",
+          "id.token.claim": "true",
+          "access.token.claim": "true"
+        }
+      }],
+      "attributes": { "pkce.code.challenge.method": "S256" }
+    }
+  ],
+  "users": [
+    {
+      "username": "${KEYCLOAK_DEMO_USERNAME}",
+      "firstName": "Инженер",
+      "lastName": "Демо",
+      "email": "engineer.demo@example.invalid",
+      "enabled": true,
+      "realmRoles": ["support-engineer"],
+      "credentials": [{ "type": "password", "value": "${KEYCLOAK_DEMO_PASSWORD}", "temporary": false }]
+    }
+  ]
+}

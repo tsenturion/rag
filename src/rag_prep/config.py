@@ -61,6 +61,7 @@ class LoaderConfig(StrictConfigModel):
 class ParserConfig(StrictConfigModel):
     """Обеспечивает единый контракт разбора документов с контролем ошибок и поддержкой мультиязычности."""
 
+    backend: Literal["unstructured", "lightweight"] = "unstructured"
     strategy: Literal["auto", "fast", "hi_res", "ocr_only"] = "fast"
     encoding: str = "utf-8"
     languages: list[str] = Field(default_factory=lambda: ["rus", "eng"])
@@ -287,6 +288,8 @@ class VectorStoreConfig(StrictConfigModel):
     test_queries_count: int = Field(default=3, ge=0)
     score_threshold: float | None = None
     validation_sample_size: int = Field(default=1000, ge=1)
+    # Snapshot сверяет весь набор; batch проверяет добавление в общую коллекцию.
+    validation_scope: Literal["snapshot", "batch"] = "snapshot"
     fail_on_validation_error: bool = True
 
     @field_validator("score_threshold")

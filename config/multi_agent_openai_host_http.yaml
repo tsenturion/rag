@@ -1,0 +1,14 @@
+extends: [multi_agent_openai.yaml]
+
+# API и web-worker запускаются на host и используют одну коллекцию через HTTP.
+rag:
+  vector_store:
+    mode: http
+    host: 127.0.0.1
+    port: 6333
+
+web:
+  operations_catalog: config/web_operations_openai_host_http.yaml
+
+security:
+  require_api_key: true

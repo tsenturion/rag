@@ -305,6 +305,17 @@ class LLMRouteInfo(BaseModel):
     cost_currency: str = "RUB"
 
 
+class LLMCallRecord(BaseModel):
+    """Фактически завершённый вызов модели с источником и отдельным usage."""
+
+    role: str
+    provider: str
+    model: str
+    started_at: datetime
+    finished_at: datetime
+    usage: UsageMetrics
+
+
 class MultiAgentResponse(BaseModel):
     """Гарантирует целостное представление результата мультиагентного запуска для автоматизации, аудита и пользовательских сценариев."""
 
@@ -320,6 +331,7 @@ class MultiAgentResponse(BaseModel):
     history_messages_used: int = 0
     summary_used: bool = False
     llm_routes: list[LLMRouteInfo] = Field(default_factory=list)
+    llm_calls: list[LLMCallRecord] = Field(default_factory=list)
     lifecycle: list[LifecycleEvent] = Field(default_factory=list)
     usage: UsageMetrics = Field(default_factory=UsageMetrics)
     quality: QualityAssessment | None = None
@@ -340,8 +352,11 @@ class AgentModeResult(BaseModel):
     """Фиксирует все существенные метрики и параметры ответа агента в выбранном режиме для последующего анализа и сравнения."""
 
     mode: Literal["single", "multi"]
+    degraded: bool = False
     answer: str
     citations_count: int = 0
+    citations: list[RagCitation] = Field(default_factory=list)
+    llm_calls: list[LLMCallRecord] = Field(default_factory=list)
     tool_calls: list[str] = Field(default_factory=list)
     selected_agents: list[str] = Field(default_factory=list)
     quality: QualityAssessment

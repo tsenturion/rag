@@ -35,6 +35,9 @@ jobs:
       - name: Установить зависимости
         run: npm ci
 
+      - name: Проверить зависимости npm
+        run: npm audit --audit-level high
+
       - name: Проверить типы, стиль, тесты и сборку
         run: npm run check
 

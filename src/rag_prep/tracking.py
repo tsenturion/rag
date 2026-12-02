@@ -12,7 +12,7 @@ import mlflow
 
 from rag_prep.utils import flatten_dict
 from rag_prep.mlflow_uri import (
-    ensure_mlflow_tracking_parent,
+    configure_mlflow_experiment,
     resolve_mlflow_tracking_uri,
 )
 
@@ -43,9 +43,7 @@ class MLflowTracker:
             return
 
         tracking_uri = self._tracking_uri()
-        ensure_mlflow_tracking_parent(tracking_uri)
-        mlflow.set_tracking_uri(tracking_uri)
-        mlflow.set_experiment(self.config.logging.mlflow_experiment)
+        configure_mlflow_experiment(tracking_uri, self.config.logging.mlflow_experiment)
 
         params = flatten_dict(self.config.model_dump(mode="json"))
         with mlflow.start_run(

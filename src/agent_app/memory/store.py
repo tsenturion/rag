@@ -30,6 +30,26 @@ from agent_app.models import (
 )
 
 
+_UNSET = object()
+
+
+class DomainConflictError(ValueError):
+    """Сигнализирует о конфликте уникального доменного ресурса без upsert."""
+
+
+class DomainParentNotFoundError(KeyError):
+    """Сигнализирует об отсутствии или недоступности родительского проекта."""
+
+
+def _metadata_value(value: object, key: str) -> object | None:
+    """Безопасно извлекает поле metadata из сериализованной строки СУБД."""
+    try:
+        payload = json.loads(value) if isinstance(value, str) else value
+    except json.JSONDecodeError:
+        return None
+    return payload.get(key) if isinstance(payload, dict) else None
+
+
 class MemoryStore:
     """Долговременная память поверх локального SQLite или общего PostgreSQL."""
 
@@ -188,7 +208,7 @@ class MemoryStore:
         value: str | None = None,
         tags: list[str] | None = None,
         importance: int | None = None,
-        ttl_seconds: int | None = None,
+        ttl_seconds: int | None | object = _UNSET,
         metadata: dict[str, Any] | None = None,
     ) -> MemoryRecord:
         """Гарантирует согласованное обновление содержимого, тегов, важности и метаданных существующей записи памяти с проверкой прав пользователя."""
@@ -205,7 +225,7 @@ class MemoryStore:
                 if importance is not None
                 else current.importance,
                 "ttl_seconds": ttl_seconds
-                if ttl_seconds is not None
+                if ttl_seconds is not _UNSET
                 else current.ttl_seconds,
                 "metadata": metadata if metadata is not None else current.metadata,
                 "updated_at": utc_now(),
@@ -234,6 +254,162 @@ class MemoryStore:
             if cursor.rowcount == 0:
                 raise KeyError(f"Запись памяти не найдена: {memory_id}")
         return updated
+
+    def list_page(
+        self,
+        *,
+        user_id: str,
+        cursor: str = "",
+        limit: int = 50,
+        scope: str = "all",
+        session_id: str | None = None,
+        memory_type: MemoryType | None = None,
+    ) -> tuple[list[MemoryRecord], str | None]:
+        """Исключает истёкшие записи до LIMIT, сохраняя scoped-пагинацию памяти."""
+        if scope not in {"all", "global", "session"}:
+            raise ValueError("Неизвестная область памяти.")
+        if scope == "session" and not session_id:
+            raise ValueError("Для scope=session нужен session_id.")
+        conditions = ["user_id = ?", "id > ?"]
+        params: list[Any] = [user_id, cursor]
+        if scope == "global":
+            conditions.append("session_id IS NULL")
+        elif scope == "session":
+            conditions.append("session_id = ?")
+            params.append(session_id)
+        elif session_id is not None:
+            conditions.append("(session_id IS NULL OR session_id = ?)")
+            params.append(session_id)
+        if memory_type is not None:
+            conditions.append("memory_type = ?")
+            params.append(memory_type)
+        conditions.append(f"(ttl_seconds IS NULL OR {self._expiry_sql()} >= ?)")
+        params.append(utc_now().timestamp())
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM memories WHERE "
+                + " AND ".join(conditions)
+                + " ORDER BY id LIMIT ?",
+                (*params, limit + 1),
+            ).fetchall()
+        return [self._from_row(row) for row in rows[:limit]], (
+            rows[limit - 1]["id"] if len(rows) > limit else None
+        )
+
+    def list_entity(
+        self,
+        *,
+        user_id: str,
+        entity: str,
+        cursor: str = "",
+        limit: int = 50,
+        parent_id: str | None = None,
+    ) -> tuple[list[MemoryRecord], str | None]:
+        """Постранично читает доменные записи через JSON-функции текущей СУБД."""
+        entity_sql = self._metadata_sql("entity")
+        conditions = ["user_id = ?", "id > ?", f"{entity_sql} = ?"]
+        params: list[Any] = [user_id, cursor, entity]
+        if parent_id is not None:
+            conditions.append(f"{self._metadata_sql('project_id')} = ?")
+            params.append(parent_id)
+        conditions.append(f"(ttl_seconds IS NULL OR {self._expiry_sql()} >= ?)")
+        params.append(utc_now().timestamp())
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM memories WHERE "
+                + " AND ".join(conditions)
+                + " ORDER BY id LIMIT ?",
+                (*params, limit + 1),
+            ).fetchall()
+        records = [record for row in rows if (record := self._valid_record(row))]
+        has_next = len(rows) > limit
+        return records[:limit], rows[limit - 1]["id"] if has_next else None
+
+    def count_entity_statuses(
+        self, *, user_id: str, entity: str, parent_id: str
+    ) -> dict[str, int]:
+        """Агрегирует статусы актуальных задач проекта непосредственно в СУБД."""
+        now = utc_now().timestamp()
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT "
+                + self._metadata_sql("status")
+                + " AS status, COUNT(*) AS count "
+                "FROM memories WHERE user_id = ? AND "
+                + self._metadata_sql("entity")
+                + " = ? AND "
+                + self._metadata_sql("project_id")
+                + " = ? AND (ttl_seconds IS NULL OR "
+                + self._expiry_sql()
+                + " >= ?) "
+                "GROUP BY " + self._metadata_sql("status"),
+                (user_id, entity, parent_id, now),
+            ).fetchall()
+        return {str(row["status"] or "unknown"): int(row["count"]) for row in rows}
+
+    def insert_domain_record(
+        self, record: MemoryRecord, *, parent_project_id: str | None = None
+    ) -> MemoryRecord:
+        """Строго вставляет доменную запись и блокирует родителя задачи до commit."""
+        try:
+            with self._connect() as conn:
+                if not self.database.is_postgresql:
+                    conn.execute("BEGIN IMMEDIATE")
+                if parent_project_id is not None:
+                    query = "SELECT * FROM memories WHERE id = ? AND user_id = ?"
+                    if self.database.is_postgresql:
+                        query += " FOR UPDATE"
+                    parent_row = conn.execute(
+                        query, (parent_project_id, record.user_id)
+                    ).fetchone()
+                    if parent_row is None:
+                        raise DomainParentNotFoundError("Проект не найден.")
+                    parent = self._from_row(parent_row)
+                    if parent.metadata.get("entity") != "project" or self._is_expired(
+                        parent
+                    ):
+                        raise DomainParentNotFoundError("Проект не найден.")
+                conn.execute(
+                    """INSERT INTO memories (
+                      id, user_id, session_id, memory_type, key, value, tags,
+                      importance, source, created_at, updated_at, last_accessed_at,
+                      access_count, ttl_seconds, metadata
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    self._to_row(record),
+                )
+        except (sqlite3.IntegrityError, UniqueViolation) as exc:
+            raise DomainConflictError(
+                "Доменная запись с таким именем уже существует."
+            ) from exc
+        return record
+
+    def delete_project_with_tasks(self, *, user_id: str, project_id: str) -> bool:
+        """Атомарно удаляет проект и принадлежащие ему задачи одного владельца."""
+        with self._connect() as conn:
+            if not self.database.is_postgresql:
+                conn.execute("BEGIN IMMEDIATE")
+            project = conn.execute(
+                "SELECT * FROM memories WHERE id = ? AND user_id = ?",
+                (project_id, user_id),
+            ).fetchone()
+            if (
+                project is None
+                or self._from_row(project).metadata.get("entity") != "project"
+            ):
+                return False
+            conn.execute(
+                "DELETE FROM memories WHERE id = ? AND user_id = ?",
+                (project_id, user_id),
+            )
+            conn.execute(
+                "DELETE FROM memories WHERE user_id = ? AND "
+                + self._metadata_sql("entity")
+                + " = ? AND "
+                + self._metadata_sql("project_id")
+                + " = ?",
+                (user_id, "task", project_id),
+            )
+        return True
 
     def delete(self, memory_id: str, *, user_id: str | None = None) -> bool:
         """Гарантирует удаление записи памяти по идентификатору с учётом пользователя и возвращает факт успешного удаления."""
@@ -498,6 +674,20 @@ class MemoryStore:
                 """,
                 (now, memory_id),
             )
+
+    def _metadata_sql(self, key: str) -> str:
+        """Возвращает безопасное JSON-выражение для фиксированного поля metadata."""
+        if self.database.is_postgresql:
+            return f"metadata::jsonb ->> '{key}'"
+        return f"json_extract(metadata, '$.{key}')"
+
+    def _expiry_sql(self) -> str:
+        """Возвращает выражение истечения TTL относительно updated_at для backend."""
+        if self.database.is_postgresql:
+            return "(EXTRACT(EPOCH FROM updated_at::timestamptz) + ttl_seconds)"
+        # Текст datetime(...)=YYYY-MM-DD HH нельзя сравнивать с ISO YYYY-MM-DDTHH.
+        # Epoch сохраняет также доли секунды для коротких TTL.
+        return "((julianday(updated_at) - 2440587.5) * 86400.0 + ttl_seconds)"
 
     def _init_schema(self) -> None:
         """Создаёт и поддерживает структуру таблиц и индексов в базе данных, обеспечивая согласованность и уникальность ключей памяти."""

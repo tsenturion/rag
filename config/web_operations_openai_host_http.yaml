@@ -1,0 +1,8 @@
+extends: [web_operations.yaml]
+
+index-openai:
+  config: vector_store_openai_host_http.yaml
+multi-agent-openai:
+  config: multi_agent_openai_host_http.yaml
+agent-compare-openai:
+  config: multi_agent_openai_host_http.yaml

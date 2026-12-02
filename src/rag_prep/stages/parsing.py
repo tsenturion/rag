@@ -6,8 +6,6 @@ import csv
 import logging
 from typing import Any
 
-from unstructured.partition.auto import partition
-
 from rag_prep.config import ParserConfig
 from rag_prep.models import ParseFailure, ParseResult, RawElement, SourceFile
 from rag_prep.utils import stable_id
@@ -24,6 +22,7 @@ class UnstructuredParsingStage:
         """Подготавливает экземпляр с конфигурацией и базовым разделом, обеспечивая корректную настройку парсинга неструктурированных данных."""
         self.config = config
         self.default_section = default_section
+        LOGGER.info("Выбран backend парсинга: %s", config.backend)
 
     def run(self, sources: list[SourceFile]) -> ParseResult:
         """Обрабатывает список исходных файлов, возвращая распарсенные элементы и аккумулируя ошибки, при этом может прерывать выполнение при критических ошибках."""
@@ -33,9 +32,9 @@ class UnstructuredParsingStage:
             try:
                 elements.extend(self._parse_source(source))
             except Exception as exc:
+                LOGGER.exception("Не удалось распарсить %s", source.source)
                 if self.config.fail_on_error:
                     raise
-                LOGGER.exception("Не удалось распарсить %s", source.source)
                 failures.append(
                     ParseFailure(
                         source=source.source,
@@ -59,15 +58,22 @@ class UnstructuredParsingStage:
         if source.file_type == "csv":
             return self._parse_csv_source(source)
 
-        parsed = partition(
-            filename=str(source.path),
-            strategy=self.config.strategy,
-            encoding=self.config.encoding,
-            languages=self.config.languages,
-            pdf_infer_table_structure=self.config.pdf_infer_table_structure,
-            skip_infer_table_types=self.config.skip_infer_table_types,
-            metadata_filename=str(source.path),
-        )
+        if self.config.backend == "lightweight":
+            from rag_prep.stages.lightweight_parsing import parse_lightweight
+
+            parsed = parse_lightweight(source, encoding=self.config.encoding)
+        else:
+            from unstructured.partition.auto import partition
+
+            parsed = partition(
+                filename=str(source.path),
+                strategy=self.config.strategy,
+                encoding=self.config.encoding,
+                languages=self.config.languages,
+                pdf_infer_table_structure=self.config.pdf_infer_table_structure,
+                skip_infer_table_types=self.config.skip_infer_table_types,
+                metadata_filename=str(source.path),
+            )
 
         section_path = [self.default_section]
         raw_elements: list[RawElement] = []

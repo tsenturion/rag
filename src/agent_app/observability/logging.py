@@ -42,6 +42,22 @@ class RetainedFileHandler(logging.Handler):
             self.handleError(record)
 
 
+class AuthQueryFilter(logging.Filter):
+    """Удаляет authorization code/state из access logs до любого форматирования."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Uvicorn передаёт URL третьим аргументом; остальные сообщения не меняются."""
+        if isinstance(record.args, tuple) and len(record.args) >= 3:
+            path = record.args[2]
+            if isinstance(path, str) and "/auth/oidc/" in path:
+                record.args = (
+                    *record.args[:2],
+                    path.split("?", 1)[0],
+                    *record.args[3:],
+                )
+        return True
+
+
 class JsonLogFormatter(logging.Formatter):
     """Гарантирует структурированный JSON-лог с метаданными и защитой секретов для интеграции с системами мониторинга."""
 
@@ -58,6 +74,9 @@ class JsonLogFormatter(logging.Formatter):
             "request_id",
             "user_id",
             "session_id",
+            "conversation_id",
+            "message_id",
+            "turn_id",
             "run_id",
             "job_id",
             "method",
@@ -85,6 +104,9 @@ class JsonLogFormatter(logging.Formatter):
 def configure_service_logging(level: str, *, json_format: bool) -> None:
     """Гарантирует настройку формата и уровня логирования для всего сервиса с поддержкой структурированных и человекочитаемых логов."""
     root = logging.getLogger()
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(item, AuthQueryFilter) for item in access.filters):
+        access.addFilter(AuthQueryFilter())
     root.setLevel(getattr(logging, level.upper(), logging.INFO))
     if not root.handlers:
         root.addHandler(logging.StreamHandler())

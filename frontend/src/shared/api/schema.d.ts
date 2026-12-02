@@ -452,6 +452,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Own Sessions
+         * @description Пользователь получает только собственные устройства независимо от административных прав.
+         */
+        get: operations["own_sessions_v1_auth_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke Session
+         * @description Owner scope предотвращает отзыв чужой сессии по известному ID.
+         */
+        delete: operations["revoke_session_v1_auth_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/logout-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout All
+         * @description Отзывает все устройства этой identity и немедленно удаляет текущую cookie.
+         */
+        post: operations["logout_all_v1_auth_logout_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description После смены локального пароля требуется повторный вход на всех устройствах.
+         */
+        post: operations["change_password_v1_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/users": {
         parameters: {
             query?: never;
@@ -494,6 +574,46 @@ export interface paths {
          * @description Блокировка и сброс пароля немедленно отзывают активные сессии.
          */
         patch: operations["update_user_v1_admin_users__username__patch"];
+        trace?: never;
+    };
+    "/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Start
+         * @description Начинает Code Flow; frontend не знает client secret и не хранит JWT.
+         */
+        get: operations["start_v1_auth_oidc_start_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Callback
+         * @description При успехе заменяет старую browser session; ошибка не раскрывает ответ IdP.
+         */
+        get: operations["callback_v1_auth_oidc_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/memories": {
@@ -548,6 +668,26 @@ export interface paths {
         patch: operations["update_memory_v1_memories__memory_id__patch"];
         trace?: never;
     };
+    "/v1/memory/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Memory Context
+         * @description Читает сохранённую историю и сводку без обращения к LLM.
+         */
+        get: operations["memory_context_v1_memory_context_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/incidents": {
         parameters: {
             query?: never;
@@ -586,7 +726,11 @@ export interface paths {
         get: operations["incident_v1_incidents__incident_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete Incident
+         * @description Удаляет инцидент владельца и фиксирует успешную операцию в аудите.
+         */
+        delete: operations["delete_incident_v1_incidents__incident_id__delete"];
         options?: never;
         head?: never;
         /**
@@ -605,13 +749,13 @@ export interface paths {
         };
         /**
          * Projects
-         * @description Проекты и задачи представлены типизированными записями долговременной памяти.
+         * @description Возвращает только записи проектов, исключая задачи и обычную память.
          */
         get: operations["projects_v1_projects_get"];
         put?: never;
         /**
          * Create Project
-         * @description Создаёт проект, доступный в следующих диалогах пользователя.
+         * @description Создаёт проект с неизменяемым названием.
          */
         post: operations["create_project_v1_projects_post"];
         delete?: never;
@@ -620,7 +764,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/projects/tasks": {
+    "/v1/projects/{project_id}/tasks": {
         parameters: {
             query?: never;
             header?: never;
@@ -631,17 +775,65 @@ export interface paths {
         put?: never;
         /**
          * Create Task
-         * @description Сохраняет задачу через существующий project tool.
+         * @description Создаёт задачу в существующем проекте владельца.
          */
-        post: operations["create_task_v1_projects_tasks_post"];
+        post: operations["create_task_v1_projects__project_id__tasks_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/projects/{project_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Project Detail
+         * @description Возвращает проект, страницу его задач и количество задач по статусам.
+         */
+        get: operations["project_detail_v1_projects__project_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Project
+         * @description Атомарно удаляет проект и все его задачи одного владельца.
+         */
+        delete: operations["delete_project_v1_projects__project_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Project
+         * @description Изменяет цель или срок существующего проекта.
+         */
+        patch: operations["update_project_v1_projects__project_id__patch"];
+        trace?: never;
+    };
+    "/v1/projects/{project_id}/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Task
+         * @description Удаляет только задачу, принадлежащую указанному проекту владельца.
+         */
+        delete: operations["delete_task_v1_projects__project_id__tasks__task_id__delete"];
         options?: never;
         head?: never;
         /**
          * Update Task
-         * @description Обновляет статус по доменному ключу проекта и задачи.
+         * @description Изменяет статус, срок или ответственного только у задачи этого проекта.
          */
-        patch: operations["update_task_v1_projects_tasks_patch"];
+        patch: operations["update_task_v1_projects__project_id__tasks__task_id__patch"];
         trace?: never;
     };
     "/v1/multi-agent/runs": {
@@ -812,6 +1004,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/knowledge/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Status
+         * @description Диагностирует текущий RAG без запуска embedding или нового подключения.
+         */
+        get: operations["status_v1_knowledge_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/knowledge/sources": {
         parameters: {
             query?: never;
@@ -830,6 +1042,26 @@ export interface paths {
          * @description Лимит проверяется при чтении потока, включая запрос без Content-Length.
          */
         post: operations["upload_v1_knowledge_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/knowledge/sources/{source_id}/metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source Metadata
+         * @description Возвращает карточку только принадлежащего пользователю источника.
+         */
+        get: operations["get_source_metadata_v1_knowledge_sources__source_id__metadata_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -920,6 +1152,174 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent-operations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Agent Operation
+         * @description Ставит только зарегистрированный агентский профиль от имени вызывающего.
+         */
+        post: operations["submit_agent_operation_v1_agent_operations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Cancel Agent Operation
+         * @description Отменяет только собственный агентский запуск без права на RAG/train операции.
+         */
+        delete: operations["cancel_agent_operation_v1_agent_operations__operation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/operations/{operation_id}/agent-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Agent Result
+         * @description Возвращает и частичный результат failed-запуска, но не выполняемого задания.
+         */
+        get: operations["agent_result_v1_operations__operation_id__agent_result_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/multi-agent/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History
+         * @description Листает сохранённые ответы пользователя по стабильному UUID-курсору.
+         */
+        get: operations["history_v1_multi_agent_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/multi-agent/history/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Item
+         * @description Читает один UUID-запуск без раскрытия чужого результата или пути файла.
+         */
+        get: operations["history_item_v1_multi_agent_history__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Список собственных диалогов
+         * @description Возвращает страницу диалогов аутентифицированного владельца.
+         */
+        get: operations["list_conversations_v1_conversations_get"];
+        put?: never;
+        /**
+         * Создать диалог
+         * @description Создаёт пустой owner-scoped диалог с выбранным заголовком.
+         */
+        post: operations["create_conversation_v1_conversations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * История диалога
+         * @description Возвращает последние либо более старые сообщения выбранного диалога.
+         */
+        get: operations["conversation_detail_v1_conversations__conversation_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Удалить диалог и его контекст
+         * @description Удаляет архив и затем очищает короткую runtime-историю той же сессии.
+         */
+        delete: operations["delete_conversation_v1_conversations__conversation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/conversations/{conversation_id}/reviews/{review_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Состояние проверки ответа своего диалога
+         * @description Возвращает только статус review, точечно связанного с owner-диалогом.
+         */
+        get: operations["conversation_review_v1_conversations__conversation_id__reviews__review_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -934,6 +1334,11 @@ export interface components {
              * @enum {string}
              */
             mode: "single" | "multi";
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
             /** Answer */
             answer: string;
             /**
@@ -941,6 +1346,10 @@ export interface components {
              * @default 0
              */
             citations_count: number;
+            /** Citations */
+            citations?: components["schemas"]["RagCitation"][];
+            /** Llm Calls */
+            llm_calls?: components["schemas"]["LLMCallRecord"][];
             /** Tool Calls */
             tool_calls?: string[];
             /** Selected Agents */
@@ -949,6 +1358,19 @@ export interface components {
             usage: components["schemas"]["UsageMetrics"];
             /** Run Id */
             run_id?: string | null;
+        };
+        /**
+         * AgentOperationResult
+         * @description Взаимоисключающие результаты двух агентских типов операции.
+         */
+        AgentOperationResult: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "multi-agent" | "agent-compare";
+            result?: components["schemas"]["MultiAgentResponse"] | null;
+            comparison?: components["schemas"]["MultiAgentComparisonReport"] | null;
         };
         /**
          * AgentRetrievalInfo
@@ -1179,6 +1601,23 @@ export interface components {
              */
             browser_session_enabled: boolean;
             /**
+             * Local Login Enabled
+             * @default true
+             */
+            local_login_enabled: boolean;
+            /**
+             * Oidc Login Enabled
+             * @default false
+             */
+            oidc_login_enabled: boolean;
+            /**
+             * Oidc Label
+             * @default Корпоративный вход
+             */
+            oidc_label: string;
+            /** Oidc Start Url */
+            oidc_start_url?: string | null;
+            /**
              * Csrf Header
              * @default X-CSRF-Token
              */
@@ -1276,12 +1715,32 @@ export interface components {
             operation_timeout_seconds: number;
             /** Max History Messages */
             max_history_messages: number;
+            /**
+             * Max Summary Chars
+             * @description Максимальный текст summary memory сессии.
+             * @default 4000
+             */
+            max_summary_chars: number;
             /** Rate Limit Enabled */
             rate_limit_enabled: boolean;
             /** Rate Limit Requests Per Minute */
             rate_limit_requests_per_minute?: number | null;
             /** Rate Limit Burst */
             rate_limit_burst?: number | null;
+        };
+        /**
+         * ArtifactPreview
+         * @description Ограниченная страница JSONL либо небольшой JSON-артефакт.
+         */
+        ArtifactPreview: {
+            /** Items */
+            items?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Data */
+            data?: unknown | null;
+            /** Next Offset */
+            next_offset?: number | null;
         };
         /**
          * ArtifactRecord
@@ -1319,6 +1778,53 @@ export interface components {
             expires_at: number;
         };
         /**
+         * ChatMessage
+         * @description Сохранённое пользовательское или итоговое сообщение ассистента.
+         */
+        ChatMessage: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Идентификатор сообщения.
+             */
+            id: string;
+            /**
+             * Turn Id
+             * Format: uuid
+             * @description Идентификатор связанного хода диалога.
+             */
+            turn_id: string;
+            /**
+             * Role
+             * @description Автор сообщения.
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /**
+             * Content
+             * @description Очищенный публичный текст сообщения.
+             */
+            content: string;
+            /**
+             * Created At
+             * @description Время создания в формате ISO 8601.
+             */
+            created_at: string;
+            /**
+             * Status
+             * @description Состояние обработки хода.
+             * @enum {string}
+             */
+            status: "pending" | "completed" | "failed";
+            /** @description Полный публичный итог ответа ассистента. */
+            response?: components["schemas"]["ChatResponse"] | null;
+            /**
+             * Error
+             * @description Безопасное описание ошибки обработки.
+             */
+            error?: string | null;
+        };
+        /**
          * ChatRequest
          * @description Валидирует и нормализует входные данные запроса к агенту, гарантируя корректность идентификаторов и содержимого сообщения для обработки.
          * @example {
@@ -1345,6 +1851,11 @@ export interface components {
              * @example incident-42
              */
             session_id: string;
+            /**
+             * Message Id
+             * @description UUID хода web-чата: одинаковый ключ не запускает SSE/LLM повторно.
+             */
+            message_id?: string | null;
         };
         /**
          * ChatResponse
@@ -1410,6 +1921,41 @@ export interface components {
             cost_delta_rub?: number | null;
         };
         /**
+         * ConversationCreate
+         * @description Параметры создания нового диалога текущего пользователя.
+         */
+        ConversationCreate: {
+            /**
+             * Title
+             * @description Название диалога в пользовательском архиве.
+             * @default Новый диалог
+             */
+            title: string;
+        };
+        /**
+         * ConversationDetail
+         * @description Диалог и страница его сообщений в хронологическом порядке.
+         */
+        ConversationDetail: {
+            /** @description Сводка выбранного диалога. */
+            conversation: components["schemas"]["ConversationSummary"];
+            /**
+             * Messages
+             * @description Сообщения в прямом порядке времени.
+             */
+            messages: components["schemas"]["ChatMessage"][];
+            /**
+             * Next Cursor
+             * @description Указатель страницы более старых сообщений.
+             */
+            next_cursor?: string | null;
+            /**
+             * Active Turn
+             * @description UUID незавершённого пользовательского сообщения.
+             */
+            active_turn?: string | null;
+        };
+        /**
          * ConversationMessage
          * @description Представляет один безопасный для UI ход сохранённого диалога.
          */
@@ -1423,58 +1969,107 @@ export interface components {
             content: string;
         };
         /**
-         * CreateProjectInput
-         * @description Содержит проверенные данные для создания проекта, включая обязательные поля и необязательный срок, обеспечивая корректность и полноту информации при инициализации проекта.
+         * ConversationPage
+         * @description Страница диалогов с указателем более старой страницы.
          */
-        CreateProjectInput: {
+        ConversationPage: {
             /**
-             * Project Name
-             * @description Название проекта.
+             * Items
+             * @description Диалоги текущей страницы.
              */
-            project_name: string;
+            items: components["schemas"]["ConversationSummary"][];
             /**
-             * Goal
-             * @description Цель проекта.
+             * Next Cursor
+             * @description Указатель следующей страницы диалогов.
              */
-            goal: string;
-            /**
-             * Deadline
-             * @description Срок проекта в свободной форме.
-             */
-            deadline?: string | null;
+            next_cursor?: string | null;
         };
         /**
-         * CreateTaskInput
-         * @description Определяет валидированные параметры для создания задачи в проекте, включая статус, сроки и ответственного, что гарантирует согласованность данных задачи.
+         * ConversationReviewStatus
+         * @description Безопасный статус ручной проверки без текста исходного ответа.
          */
-        CreateTaskInput: {
+        ConversationReviewStatus: {
             /**
-             * Project Name
-             * @description Название проекта.
+             * Id
+             * Format: uuid
+             * @description Идентификатор ручной проверки.
              */
-            project_name: string;
-            /**
-             * Task Title
-             * @description Название задачи.
-             */
-            task_title: string;
+            id: string;
             /**
              * Status
-             * @description Статус задачи.
-             * @default todo
+             * @description Текущее решение по проверке.
              * @enum {string}
              */
-            status: "todo" | "in_progress" | "blocked" | "done";
+            status: "pending" | "approved" | "rejected";
             /**
-             * Due Date
-             * @description Срок задачи в свободной форме.
+             * Created At
+             * @description Время создания проверки в формате ISO 8601.
              */
-            due_date?: string | null;
+            created_at: string;
             /**
-             * Owner
-             * @description Ответственный.
+             * Decided At
+             * @description Время принятия решения в формате ISO 8601.
              */
-            owner?: string | null;
+            decided_at?: string | null;
+            /**
+             * Comment
+             * @description Публичный комментарий проверяющего.
+             */
+            comment?: string | null;
+        };
+        /**
+         * ConversationSummary
+         * @description Краткая запись диалога для навигации по архиву.
+         */
+        ConversationSummary: {
+            /**
+             * Id
+             * Format: uuid
+             * @description Идентификатор диалога и session_id агента.
+             */
+            id: string;
+            /**
+             * User Id
+             * @description Владелец диалога.
+             */
+            user_id: string;
+            /**
+             * Title
+             * @description Название диалога.
+             */
+            title: string;
+            /**
+             * Created At
+             * @description Время создания в формате ISO 8601.
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * @description Время последнего изменения в формате ISO 8601.
+             */
+            updated_at: string;
+            /**
+             * Message Count
+             * @description Число сообщений в архиве.
+             */
+            message_count: number;
+            /**
+             * Preview
+             * @description Краткий фрагмент последнего сообщения.
+             */
+            preview: string;
+        };
+        /**
+         * CreateProjectInput
+         * @description Внешние данные нового проекта без системных идентификаторов и владельца.
+         */
+        CreateProjectInput: {
+            /** Project Name */
+            project_name: string;
+            /** Goal */
+            goal: string;
+            /** Deadline */
+            deadline?: string | null;
         };
         /**
          * CurrentPrincipalResponse
@@ -1632,7 +2227,7 @@ export interface components {
          */
         IncidentInput: {
             /** Session Id */
-            session_id: string;
+            session_id?: string | null;
             /** Title */
             title: string;
             /** Description */
@@ -1695,11 +2290,16 @@ export interface components {
          * @description Ограничивает переход известными статусами инженерного инцидента.
          */
         IncidentUpdate: {
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "open" | "in_progress" | "resolved" | "closed";
+            /** Title */
+            title?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Status */
+            status?: ("open" | "in_progress" | "resolved" | "closed") | null;
+            /** Priority */
+            priority?: ("low" | "medium" | "high" | "critical") | null;
+            /** Component */
+            component?: string | null;
         };
         /**
          * JobEvent
@@ -1789,6 +2389,149 @@ export interface components {
             deduplicated: boolean;
         };
         /**
+         * KnowledgeCitation
+         * @description Цитата с идентификатором только принадлежащей пользователю загрузки.
+         */
+        KnowledgeCitation: {
+            /** Reference */
+            reference: string;
+            /** Point Id */
+            point_id: string;
+            /** Chunk Id */
+            chunk_id: string;
+            /** Document Id */
+            document_id?: string | null;
+            /** Source */
+            source?: string | null;
+            /** Section */
+            section?: string | null;
+            /** Position */
+            position?: number | null;
+            /** Score */
+            score: number;
+            /** Excerpt */
+            excerpt: string;
+            /** Source Id */
+            source_id?: string | null;
+        };
+        /**
+         * KnowledgeCollection
+         * @description Фактические параметры существующей коллекции Qdrant.
+         */
+        KnowledgeCollection: {
+            /** Name */
+            name: string;
+            /** Vector Size */
+            vector_size: number | null;
+            /** Distance */
+            distance: string | null;
+            /** Points Count */
+            points_count: number | null;
+        };
+        /**
+         * KnowledgeEmbedding
+         * @description Открытые параметры модели, определяющие совместимость поиска.
+         */
+        KnowledgeEmbedding: {
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Dimensions */
+            dimensions: number | null;
+            /** Normalize */
+            normalize: boolean;
+        };
+        /**
+         * KnowledgeSearchResult
+         * @description Результат поиска с проверенными ссылками на загруженные источники.
+         */
+        KnowledgeSearchResult: {
+            /**
+             * Status
+             * @default ok
+             */
+            status: string;
+            /** Query */
+            query: string;
+            /**
+             * Context
+             * @default
+             */
+            context: string;
+            /** Citations */
+            citations?: components["schemas"]["KnowledgeCitation"][];
+            /**
+             * Retrieved Count
+             * @default 0
+             */
+            retrieved_count: number;
+            /**
+             * Used Count
+             * @default 0
+             */
+            used_count: number;
+            /**
+             * Context Tokens
+             * @default 0
+             */
+            context_tokens: number;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Collection Name */
+            collection_name?: string | null;
+            /** Error */
+            error?: string | null;
+            /**
+             * Guardrail Findings
+             * @default 0
+             */
+            guardrail_findings: number;
+        };
+        /**
+         * KnowledgeStatus
+         * @description Состояние RAG без запуска модели или открытия нового клиента.
+         */
+        KnowledgeStatus: {
+            /** Enabled */
+            enabled: boolean;
+            /** Ready */
+            ready: boolean;
+            /** Compatible */
+            compatible: boolean | null;
+            embedding: components["schemas"]["KnowledgeEmbedding"] | null;
+            collection: components["schemas"]["KnowledgeCollection"] | null;
+            /** Warnings */
+            warnings?: string[];
+            /** Error */
+            error?: string | null;
+        };
+        /**
+         * LLMCallRecord
+         * @description Фактически завершённый вызов модели с источником и отдельным usage.
+         */
+        LLMCallRecord: {
+            /** Role */
+            role: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at: string;
+            usage: components["schemas"]["UsageMetrics"];
+        };
+        /**
          * LLMRouteInfo
          * @description Гарантирует однозначную идентификацию маршрута LLM для каждой роли в мультиагентной сессии.
          */
@@ -1835,6 +2578,21 @@ export interface components {
              * Format: password
              */
             password: string;
+        };
+        /**
+         * MemoryContext
+         * @description Сохранённый контекст диалога без запуска модели или runner.
+         */
+        MemoryContext: {
+            /** Session Id */
+            session_id: string;
+            /** Messages */
+            messages: components["schemas"]["ConversationMessage"][];
+            summary?: components["schemas"]["MemoryRecord"] | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Max History Messages */
+            max_history_messages: number;
         };
         /**
          * MemoryInput
@@ -1927,12 +2685,13 @@ export interface components {
          */
         MemoryUpdate: {
             /** Value */
-            value: string;
-            /**
-             * Importance
-             * @default 3
-             */
-            importance: number;
+            value?: string | null;
+            /** Tags */
+            tags?: string[] | null;
+            /** Importance */
+            importance?: number | null;
+            /** Ttl Seconds */
+            ttl_seconds?: number | null;
         };
         /**
          * MultiAgentChatResponse
@@ -1972,6 +2731,8 @@ export interface components {
             summary_used: boolean;
             /** Llm Routes */
             llm_routes?: components["schemas"]["LLMRouteInfo"][];
+            /** Llm Calls */
+            llm_calls?: components["schemas"]["LLMCallRecord"][];
             /** Lifecycle */
             lifecycle?: components["schemas"]["LifecycleEvent"][];
             usage?: components["schemas"]["UsageMetrics"];
@@ -2037,6 +2798,11 @@ export interface components {
              * @example incident-42
              */
             session_id: string;
+            /**
+             * Message Id
+             * @description UUID хода web-чата: одинаковый ключ не запускает SSE/LLM повторно.
+             */
+            message_id?: string | null;
             /**
              * Expected Terms
              * @description Термины для детерминированной оценки качества обоих режимов.
@@ -2119,6 +2885,136 @@ export interface components {
             duration_ms: number;
         };
         /**
+         * MultiAgentComparisonReport
+         * @description Обеспечивает агрегированный отчёт о сравнении режимов работы агентов с инвариантом полноты и идентифицируемости эксперимента.
+         */
+        MultiAgentComparisonReport: {
+            /** Run Id */
+            run_id?: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at?: string;
+            /** Provider */
+            provider: string;
+            /** Model */
+            model: string;
+            /** Cases */
+            cases: components["schemas"]["ComparisonCaseResult"][];
+            /** Average Single Quality */
+            average_single_quality: number;
+            /** Average Multi Quality */
+            average_multi_quality: number;
+            /** Quality Delta */
+            quality_delta: number;
+            /** Total Single Cost */
+            total_single_cost: number;
+            /** Total Multi Cost */
+            total_multi_cost: number;
+            /** Total Cost Delta */
+            total_cost_delta: number;
+            /**
+             * Cost Currency
+             * @default RUB
+             */
+            cost_currency: string;
+            /** Total Single Costs By Currency */
+            total_single_costs_by_currency?: {
+                [key: string]: number;
+            };
+            /** Total Multi Costs By Currency */
+            total_multi_costs_by_currency?: {
+                [key: string]: number;
+            };
+            /** Total Single Cost Rub */
+            total_single_cost_rub?: number | null;
+            /** Total Multi Cost Rub */
+            total_multi_cost_rub?: number | null;
+            /** Total Cost Delta Rub */
+            total_cost_delta_rub?: number | null;
+            /** Llm Routes */
+            llm_routes?: components["schemas"]["LLMRouteInfo"][];
+            /** Run Dir */
+            run_dir?: string | null;
+        };
+        /**
+         * MultiAgentHistoryPage
+         * @description Страница сохранённых ответов с курсором по идентификатору запуска.
+         */
+        MultiAgentHistoryPage: {
+            /** Items */
+            items: components["schemas"]["MultiAgentResponse"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * MultiAgentResponse
+         * @description Гарантирует целостное представление результата мультиагентного запуска для автоматизации, аудита и пользовательских сценариев.
+         */
+        MultiAgentResponse: {
+            /** Run Id */
+            run_id: string;
+            /** Answer */
+            answer: string;
+            /** User Id */
+            user_id: string;
+            /** Session Id */
+            session_id: string;
+            /** Selected Agents */
+            selected_agents?: string[];
+            /** Tasks */
+            tasks?: components["schemas"]["AgentTask"][];
+            /** Task Results */
+            task_results?: components["schemas"]["AgentTaskResult"][];
+            /** Citations */
+            citations?: components["schemas"]["RagCitation"][];
+            /**
+             * Review
+             * @default
+             */
+            review: string;
+            /**
+             * History Messages Used
+             * @default 0
+             */
+            history_messages_used: number;
+            /**
+             * Summary Used
+             * @default false
+             */
+            summary_used: boolean;
+            /** Llm Routes */
+            llm_routes?: components["schemas"]["LLMRouteInfo"][];
+            /** Llm Calls */
+            llm_calls?: components["schemas"]["LLMCallRecord"][];
+            /** Lifecycle */
+            lifecycle?: components["schemas"]["LifecycleEvent"][];
+            usage?: components["schemas"]["UsageMetrics"];
+            quality?: components["schemas"]["QualityAssessment"] | null;
+            /**
+             * Execution Mode
+             * @default sequential
+             * @enum {string}
+             */
+            execution_mode: "sequential" | "parallel";
+            /**
+             * Degraded
+             * @default false
+             */
+            degraded: boolean;
+        };
+        /**
+         * OperationLog
+         * @description Обезличенный фрагмент журнала и байтовый курсор.
+         */
+        OperationLog: {
+            /** Text */
+            text: string;
+            /** Next Offset */
+            next_offset: number;
+        };
+        /**
          * OperationPage
          * @description Продолжение страницы привязано к монотонному порядку UUID внутри времени.
          */
@@ -2173,6 +3069,10 @@ export interface components {
             parameters?: {
                 [key: string]: number | string | boolean;
             };
+            /** Message */
+            message?: string | null;
+            /** Session Id */
+            session_id?: string | null;
         };
         /**
          * OrchestrationJob
@@ -2253,6 +3153,11 @@ export interface components {
              * @example incident-42
              */
             session_id: string;
+            /**
+             * Message Id
+             * @description UUID хода web-чата: одинаковый ключ не запускает SSE/LLM повторно.
+             */
+            message_id?: string | null;
             /**
              * @description Паттерн выполнения: последовательный, параллельный, условный, кворум или динамическое перепланирование.
              * @default sequential
@@ -2339,6 +3244,22 @@ export interface components {
             completed_at?: string;
         };
         /**
+         * PasswordChange
+         * @description Смена собственного пароля требует знания текущего, а не только украденной cookie.
+         */
+        PasswordChange: {
+            /**
+             * Current Password
+             * Format: password
+             */
+            current_password: string;
+            /**
+             * New Password
+             * Format: password
+             */
+            new_password: string;
+        };
+        /**
          * PlanRevision
          * @description Обеспечивает прозрачную историю изменений плана с указанием причин и затронутых ролей для аудита и отката.
          */
@@ -2402,6 +3323,18 @@ export interface components {
             timeout_seconds: number;
         };
         /**
+         * ProjectDetail
+         * @description Карточка проекта с постраничными задачами и агрегированными статусами.
+         */
+        ProjectDetail: {
+            project: components["schemas"]["MemoryRecord"];
+            tasks: components["schemas"]["ResourcePage_MemoryRecord_"];
+            /** Status Counts */
+            status_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
          * PublicProfile
          * @description Браузер видит возможности и редактируемые поля, но не пути сервера.
          */
@@ -2414,7 +3347,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prepare" | "chunk" | "embed" | "index" | "evaluation" | "scenarios" | "tuning-inspect" | "tuning-validate" | "tuning-baseline" | "tuning-train" | "tuning-evaluate" | "tuning-compare";
+            kind: "prepare" | "chunk" | "embed" | "index" | "evaluation" | "scenarios" | "tuning-inspect" | "tuning-validate" | "tuning-baseline" | "tuning-train" | "tuning-evaluate" | "tuning-compare" | "multi-agent" | "agent-compare";
             /** Parameters */
             parameters: string[];
             /** Parameter Schema */
@@ -2425,6 +3358,16 @@ export interface components {
             };
             /** Worker Ready */
             worker_ready: boolean;
+            /** Embedding Provider */
+            embedding_provider?: string | null;
+            /** Embedding Model */
+            embedding_model?: string | null;
+            /** Vector Size */
+            vector_size?: number | null;
+            /** Collection Name */
+            collection_name?: string | null;
+            /** Tokenizer Model */
+            tokenizer_model?: string | null;
         };
         /**
          * QualityAssessment
@@ -2570,6 +3513,27 @@ export interface components {
         SecurityAuditResponse: {
             /** Events */
             events: components["schemas"]["SecurityAuditEvent"][];
+        };
+        /**
+         * SessionInfo
+         * @description Непрозрачный ID позволяет отозвать сессию, но не использовать её как credential.
+         */
+        SessionInfo: {
+            /** Id */
+            id: string;
+            /** Created At */
+            created_at: number;
+            /** Last Seen At */
+            last_seen_at: number;
+            /** Expires At */
+            expires_at: number;
+            /** Current */
+            current: boolean;
+            /**
+             * Auth Method
+             * @enum {string}
+             */
+            auth_method: "local" | "oidc";
         };
         /**
          * SessionListResponse
@@ -2756,26 +3720,44 @@ export interface components {
          */
         TaskExecutionState: "pending" | "running" | "completed" | "failed" | "timed_out";
         /**
-         * UpdateTaskStatusInput
-         * @description Обеспечивает проверку данных для обновления статуса задачи, гарантируя корректное изменение состояния задачи в рамках проекта.
+         * TaskInput
+         * @description Данные новой задачи с неизменяемым названием и валидным статусом.
          */
-        UpdateTaskStatusInput: {
-            /**
-             * Project Name
-             * @description Название проекта.
-             */
-            project_name: string;
-            /**
-             * Task Title
-             * @description Название задачи.
-             */
+        TaskInput: {
+            /** Task Title */
             task_title: string;
             /**
              * Status
-             * @description Новый статус задачи.
+             * @default todo
              * @enum {string}
              */
             status: "todo" | "in_progress" | "blocked" | "done";
+            /** Due Date */
+            due_date?: string | null;
+            /** Owner */
+            owner?: string | null;
+        };
+        /**
+         * UpdateProjectInput
+         * @description Разрешает менять только цель и срок, но не имя проекта.
+         */
+        UpdateProjectInput: {
+            /** Goal */
+            goal?: string | null;
+            /** Deadline */
+            deadline?: string | null;
+        };
+        /**
+         * UpdateTaskInput
+         * @description Изменяемые поля задачи; null допустим только для срока и ответственного.
+         */
+        UpdateTaskInput: {
+            /** Status */
+            status?: ("todo" | "in_progress" | "blocked" | "done") | null;
+            /** Due Date */
+            due_date?: string | null;
+            /** Owner */
+            owner?: string | null;
         };
         /**
          * UsageMetrics
@@ -2862,6 +3844,12 @@ export interface components {
             roles: string[];
             /** Active */
             active: boolean;
+            /**
+             * Auth Source
+             * @default local
+             * @enum {string}
+             */
+            auth_source: "local" | "oidc";
         };
         /**
          * UserCreate
@@ -2891,6 +3879,8 @@ export interface components {
             active?: boolean | null;
             /** Password */
             password?: string | null;
+            /** Display Name */
+            display_name?: string | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -4335,10 +5325,109 @@ export interface operations {
             };
         };
     };
+    own_sessions_v1_auth_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionInfo"][];
+                };
+            };
+        };
+    };
+    revoke_session_v1_auth_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_all_v1_auth_logout_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_password_v1_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     users_v1_admin_users_get: {
         parameters: {
             query?: {
                 after?: string;
+                limit?: number;
             };
             header?: never;
             path?: never;
@@ -4434,6 +5523,70 @@ export interface operations {
             };
         };
     };
+    start_v1_auth_oidc_start_get: {
+        parameters: {
+            query?: {
+                next?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    callback_v1_auth_oidc_callback_get: {
+        parameters: {
+            query?: {
+                state?: string;
+                code?: string;
+                error?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     memories_v1_memories_get: {
         parameters: {
             query?: {
@@ -4441,8 +5594,8 @@ export interface operations {
                 cursor?: string;
                 limit?: number;
                 session_id?: string | null;
+                scope?: string;
                 memory_type?: ("fact" | "preference" | "task" | "summary" | "note") | null;
-                projects_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -4598,6 +5751,37 @@ export interface operations {
             };
         };
     };
+    memory_context_v1_memory_context_get: {
+        parameters: {
+            query: {
+                session_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryContext"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     incidents_v1_incidents_get: {
         parameters: {
             query?: {
@@ -4695,6 +5879,35 @@ export interface operations {
             };
         };
     };
+    delete_incident_v1_incidents__incident_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incident_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_incident_v1_incidents__incident_id__patch: {
         parameters: {
             query?: never;
@@ -4776,14 +5989,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MemoryRecord"];
                 };
             };
             /** @description Validation Error */
@@ -4797,28 +6008,28 @@ export interface operations {
             };
         };
     };
-    create_task_v1_projects_tasks_post: {
+    create_task_v1_projects__project_id__tasks_post: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                project_id: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["CreateTaskInput"];
+                "application/json": components["schemas"]["TaskInput"];
             };
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MemoryRecord"];
                 };
             };
             /** @description Validation Error */
@@ -4832,16 +6043,81 @@ export interface operations {
             };
         };
     };
-    update_task_v1_projects_tasks_patch: {
+    project_detail_v1_projects__project_id__get: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_project_v1_projects__project_id__delete: {
         parameters: {
             query?: never;
             header?: never;
-            path?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_project_v1_projects__project_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["UpdateTaskStatusInput"];
+                "application/json": components["schemas"]["UpdateProjectInput"];
             };
         };
         responses: {
@@ -4851,9 +6127,73 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["MemoryRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_task_v1_projects__project_id__tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_task_v1_projects__project_id__tasks__task_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTaskInput"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryRecord"];
                 };
             };
             /** @description Validation Error */
@@ -5131,9 +6471,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ArtifactPreview"];
                 };
             };
             /** @description Validation Error */
@@ -5166,9 +6504,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["OperationLog"];
                 };
             };
             /** @description Validation Error */
@@ -5178,6 +6514,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_v1_knowledge_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KnowledgeStatus"];
                 };
             };
         };
@@ -5231,6 +6587,37 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_source_metadata_v1_knowledge_sources__source_id__metadata_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                source_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5328,9 +6715,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["KnowledgeSearchResult"];
                 };
             };
             /** @description Validation Error */
@@ -5385,6 +6770,324 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_agent_operation_v1_agent_operations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OperationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_agent_operation_v1_agent_operations__operation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationRecord"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    agent_result_v1_operations__operation_id__agent_result_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentOperationResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_v1_multi_agent_history_get: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MultiAgentHistoryPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    history_item_v1_multi_agent_history__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MultiAgentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_conversations_v1_conversations_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_conversation_v1_conversations_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationSummary"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conversation_detail_v1_conversations__conversation_id__get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_conversation_v1_conversations__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    conversation_review_v1_conversations__conversation_id__reviews__review_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationReviewStatus"];
+                };
             };
             /** @description Validation Error */
             422: {

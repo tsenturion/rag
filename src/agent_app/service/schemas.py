@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -57,6 +58,10 @@ class ChatRequest(BaseModel):
         pattern=r"^[\w.@+-]+$",
         description="Идентификатор текущего диалога или расследования.",
         examples=["incident-42"],
+    )
+    message_id: UUID | None = Field(
+        default=None,
+        description="UUID хода web-чата: одинаковый ключ не запускает SSE/LLM повторно.",
     )
 
     @field_validator("message")
@@ -141,6 +146,10 @@ class AppAuthenticationConfig(BaseModel):
     api_key_header: str = "X-API-Key"
     bearer_scheme: str = "Bearer"
     browser_session_enabled: bool = False
+    local_login_enabled: bool = True
+    oidc_login_enabled: bool = False
+    oidc_label: str = "Корпоративный вход"
+    oidc_start_url: str | None = None
     csrf_header: str = "X-CSRF-Token"
 
 
@@ -154,6 +163,9 @@ class AppLimitsConfig(BaseModel):
     )
     operation_timeout_seconds: int = 3600
     max_history_messages: int
+    max_summary_chars: int = Field(
+        default=4000, description="Максимальный текст summary memory сессии."
+    )
     rate_limit_enabled: bool
     rate_limit_requests_per_minute: int | None = None
     rate_limit_burst: int | None = None

@@ -707,6 +707,35 @@ class AgentAppConfig(StrictConfigModel):
         return value
 
 
+def _web_environment(values: dict) -> dict:
+    """Применяет browser env до проверки HTTPS/Secure и сохраняет серверную политику ролей."""
+    result = dict(values)
+    oidc = dict(result.get("oidc") or {})
+    for field in (
+        "enabled",
+        "issuer",
+        "client_id",
+        "callback_url",
+        "frontend_url",
+        "server_url",
+        "label",
+        "allow_http_development",
+    ):
+        value = os.getenv("SUPPORT_OIDC_" + field.upper())
+        if value is not None and value.strip():
+            oidc[field] = value
+    if os.getenv("SUPPORT_OIDC_ROLE_MAPPING"):
+        oidc["role_mapping"] = json.loads(os.environ["SUPPORT_OIDC_ROLE_MAPPING"])
+    result["oidc"] = oidc
+    for field, variable in (
+        ("cookie_secure", "SUPPORT_COOKIE_SECURE"),
+        ("local_login_enabled", "SUPPORT_LOCAL_LOGIN_ENABLED"),
+    ):
+        if os.getenv(variable) is not None:
+            result[field] = os.environ[variable]
+    return result
+
+
 def load_agent_config(path: str | Path) -> AgentAppConfig:
     """Создаёт полностью разрешённую и валидированную конфигурацию запуска агента, независимую от текущего рабочего каталога и переменных окружения."""
     config_path = _resolve_config_path(path)
@@ -719,6 +748,7 @@ def load_agent_config(path: str | Path) -> AgentAppConfig:
         target="agent",
     )
 
+    raw["web"] = _web_environment(raw.get("web") or {})
     config = AgentAppConfig.model_validate(raw)
     cors_origins_override = os.getenv("SUPPORT_CORS_ORIGINS")
     if cors_origins_override is not None:
@@ -772,34 +802,29 @@ def load_agent_config(path: str | Path) -> AgentAppConfig:
     if not workspace_path.is_absolute():
         workspace_path = base_dir / workspace_path
     tracking_uri_override = os.getenv("MLFLOW_TRACKING_URI")
-    tracking_uri = tracking_uri_override or resolve_mlflow_tracking_uri(
-        multi_agent.mlflow_tracking_uri, base_dir=base_dir
+    tracking_uri = resolve_mlflow_tracking_uri(
+        tracking_uri_override or multi_agent.mlflow_tracking_uri, base_dir=base_dir
     )
     audit_sqlite_path = _resolve_path(config.guardrails.audit_sqlite_path, base_dir)
     review_sqlite_path = _resolve_path(config.guardrails.review_sqlite_path, base_dir)
     evaluation_output_dir = _resolve_path(config.evaluation.output_dir, base_dir)
-    evaluation_tracking_uri = tracking_uri_override or resolve_mlflow_tracking_uri(
-        config.evaluation.mlflow_tracking_uri, base_dir=base_dir
+    evaluation_tracking_uri = resolve_mlflow_tracking_uri(
+        tracking_uri_override or config.evaluation.mlflow_tracking_uri,
+        base_dir=base_dir,
+    )
+    resolved_web = config.web.model_copy(
+        update={
+            "sqlite_path": _resolve_path(config.web.sqlite_path, base_dir),
+            "operations_catalog": _resolve_path(
+                config.web.operations_catalog, base_dir
+            ),
+            "data_dir": _resolve_path(config.web.data_dir, base_dir),
+        }
     )
 
     return config.model_copy(
         update={
-            "web": config.web.model_copy(
-                update={
-                    "sqlite_path": _resolve_path(config.web.sqlite_path, base_dir),
-                    "operations_catalog": _resolve_path(
-                        config.web.operations_catalog, base_dir
-                    ),
-                    "data_dir": _resolve_path(config.web.data_dir, base_dir),
-                    "cookie_secure": WebConfig.model_validate(
-                        {
-                            "cookie_secure": os.getenv(
-                                "SUPPORT_COOKIE_SECURE", str(config.web.cookie_secure)
-                            )
-                        }
-                    ).cookie_secure,
-                }
-            ),
+            "web": resolved_web,
             "agent": agent,
             "memory": config.memory.model_copy(
                 update={"sqlite_path": sqlite_path.resolve()}

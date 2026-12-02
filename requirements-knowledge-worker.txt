@@ -1,0 +1,7 @@
+beautifulsoup4==4.14.3
+datasketch==1.10.0
+llama-index-core==0.14.21
+lxml==6.1.0
+nltk==3.10.4
+pypdf==6.21.4
+spacy==3.8.16

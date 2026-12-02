@@ -208,6 +208,8 @@ def test_commands_cover_every_catalog_kind_and_preserve_index_safety(operation_s
         "tuning-train": "llm_tuning.cli",
         "tuning-evaluate": "llm_tuning.cli",
         "tuning-compare": "llm_tuning.cli",
+        "multi-agent": "agent_app.service.agent_operation_cli",
+        "agent-compare": "agent_app.service.agent_operation_cli",
     }
     prepared = complete(service, service.submit("alice", request("prepare")))
     chunked = complete(
@@ -242,15 +244,21 @@ def test_commands_cover_every_catalog_kind_and_preserve_index_safety(operation_s
     baseline_report.write_text("{}", encoding="utf-8")
 
     records = {
+        "multi-agent": service.submit(
+            "alice", request("multi-agent-openai", message="Проверь документ")
+        ),
+        "agent-compare": service.submit(
+            "alice", request("agent-compare-openai", message="Проверь документ")
+        ),
         "prepare": prepared,
         "chunk": service.submit(
             "alice", request("chunk-local", upstream_id=prepared.id)
         ),
         "embed": service.submit(
-            "alice", request("embed-local", upstream_id=chunked.id)
+            "alice", request("embed-openai", upstream_id=chunked.id)
         ),
         "index": service.submit(
-            "alice", request("index-local", upstream_id=embedded.id)
+            "alice", request("index-openai", upstream_id=embedded.id)
         ),
         "evaluation": service.submit("alice", request("evaluate-local")),
         "scenarios": service.submit("alice", request("scenarios-openai")),
@@ -280,6 +288,7 @@ def test_commands_cover_every_catalog_kind_and_preserve_index_safety(operation_s
             data = yaml.safe_load(snapshot.read_text(encoding="utf-8"))
             assert data["vector_store"]["recreate_collection"] is False
             assert data["vector_store"]["prune_stale_points"] is False
+            assert data["vector_store"]["validation_scope"] == "batch"
         if kind == "tuning-compare":
             assert arguments[-4:] == [
                 "--baseline-report",

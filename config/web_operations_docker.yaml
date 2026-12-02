@@ -11,3 +11,15 @@ evaluate-local:
   config: support_agent_docker_local.yaml
 scenarios-openai:
   config: support_agent_docker_openai.yaml
+multi-agent-openai:
+  config: multi_agent_docker_openai.yaml
+multi-agent-gigachat:
+  config: multi_agent_docker_gigachat_local_embeddings.yaml
+multi-agent-local:
+  config: multi_agent_docker_local.yaml
+agent-compare-openai:
+  config: multi_agent_docker_openai.yaml
+agent-compare-gigachat:
+  config: multi_agent_docker_gigachat_local_embeddings.yaml
+agent-compare-local:
+  config: multi_agent_docker_local.yaml

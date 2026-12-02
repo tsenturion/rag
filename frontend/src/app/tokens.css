@@ -1,0 +1,101 @@
+/* Семантические токены позволяют менять будущий дизайн без правок компонентов. */
+:root {
+  color-scheme: light;
+  --ui-font: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --ui-mono: 'Cascadia Code', Consolas, monospace;
+  --ui-background: #f5f7f7;
+  --ui-surface: #ffffff;
+  --ui-surface-muted: #edf1f2;
+  --ui-foreground: #212b30;
+  --ui-muted: #56666f;
+  --ui-border: #c4ced2;
+  --ui-accent: #126956;
+  --ui-accent-hover: #0c5445;
+  --ui-accent-soft: #e1f0ea;
+  --ui-on-accent: #ffffff;
+  --ui-focus: #147eb0;
+  --ui-info: #205c8b;
+  --ui-info-soft: #eaf3fa;
+  --ui-success: #17694b;
+  --ui-success-soft: #e6f3ed;
+  --ui-warning: #815109;
+  --ui-warning-soft: #fff3d9;
+  --ui-danger: #a3293d;
+  --ui-danger-soft: #fcebf0;
+  --ui-overlay: rgb(17 24 28 / 48%);
+  --ui-code: #f0f3f5;
+  --ui-code-string: #17694b;
+  --ui-code-keyword: #993644;
+  --ui-code-number: #235f91;
+  --ui-space-1: 0.25rem;
+  --ui-space-2: 0.5rem;
+  --ui-space-3: 0.75rem;
+  --ui-space-4: 1rem;
+  --ui-space-5: 1.25rem;
+  --ui-space-6: 1.5rem;
+  --ui-space-8: 2rem;
+  --ui-radius: 6px;
+  --ui-control-height: 42px;
+  --ui-text-small: 0.8125rem;
+  --ui-text-body: 0.9375rem;
+  --ui-text-title: 1.5rem;
+  --ui-reader-width: 76ch;
+}
+
+/* Системное оформление работает и до загрузки JS; явный выбор имеет приоритет. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --ui-background: #15191c;
+    --ui-surface: #1d2327;
+    --ui-surface-muted: #293136;
+    --ui-foreground: #eaf0f2;
+    --ui-muted: #b1c0c7;
+    --ui-border: #53626b;
+    --ui-accent: #79cfb6;
+    --ui-accent-hover: #9ee1cd;
+    --ui-accent-soft: #203d34;
+    --ui-on-accent: #11261f;
+    --ui-focus: #89cef4;
+    --ui-info: #a4d4f6;
+    --ui-info-soft: #203744;
+    --ui-success: #97dcb9;
+    --ui-success-soft: #223b30;
+    --ui-warning: #f0ce88;
+    --ui-warning-soft: #3e3320;
+    --ui-danger: #ffacba;
+    --ui-danger-soft: #45252c;
+    --ui-overlay: rgb(0 0 0 / 65%);
+    --ui-code: #151b20;
+    --ui-code-string: #98d6b6;
+    --ui-code-keyword: #f2a4b3;
+    --ui-code-number: #a1cef4;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ui-background: #15191c;
+  --ui-surface: #1d2327;
+  --ui-surface-muted: #293136;
+  --ui-foreground: #eaf0f2;
+  --ui-muted: #b1c0c7;
+  --ui-border: #53626b;
+  --ui-accent: #79cfb6;
+  --ui-accent-hover: #9ee1cd;
+  --ui-accent-soft: #203d34;
+  --ui-on-accent: #11261f;
+  --ui-focus: #89cef4;
+  --ui-info: #a4d4f6;
+  --ui-info-soft: #203744;
+  --ui-success: #97dcb9;
+  --ui-success-soft: #223b30;
+  --ui-warning: #f0ce88;
+  --ui-warning-soft: #3e3320;
+  --ui-danger: #ffacba;
+  --ui-danger-soft: #45252c;
+  --ui-overlay: rgb(0 0 0 / 65%);
+  --ui-code: #151b20;
+  --ui-code-string: #98d6b6;
+  --ui-code-keyword: #f2a4b3;
+  --ui-code-number: #a1cef4;
+}

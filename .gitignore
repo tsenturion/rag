@@ -36,6 +36,7 @@ data/embeddings_local/
 data/embeddings_gigachat/
 data/vector_store/
 data/vector_store_openai/
+data/vector_store_openai_host_http/
 data/vector_store_local/
 data/vector_store_gigachat/
 data/vector_store_docker/

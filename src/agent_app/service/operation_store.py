@@ -8,7 +8,7 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from agent_app.database import DatabaseRuntime
 from agent_app.service.web_config import WebConfig
@@ -26,6 +26,15 @@ class OperationRequest(BaseModel):
     parameters: dict[str, int | float | str | bool] = Field(
         default_factory=dict, max_length=20
     )
+    message: str | None = None
+    session_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+    @field_validator("session_id")
+    @classmethod
+    def nonblank_session(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("Идентификатор сессии не может быть пустым.")
+        return value
 
 
 class OperationRecord(BaseModel):

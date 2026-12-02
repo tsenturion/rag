@@ -1,0 +1,5 @@
+extends: default.yaml
+
+parser:
+  backend: lightweight
+  fail_on_error: true

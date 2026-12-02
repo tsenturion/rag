@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,6 +63,46 @@ class QdrantPipelineTest(unittest.TestCase):
         self.assertEqual(validation.sampled_points_count, 2)
         self.assertEqual(len(search), 2)
         self.assertTrue(all(result.self_match_at_1 for result in search))
+
+    def test_batch_validation_preserves_old_points_and_detects_corrupted_new_vector(
+        self,
+    ) -> None:
+        """Публикация партии разрешает прежние точки, но не ложный новый embedding."""
+        config = VectorStoreConfig(
+            collection_name="batch_check",
+            vector_size=3,
+            local_storage_path=Path("unused-qdrant-storage"),
+            prune_stale_points=False,
+            validation_scope="batch",
+            fail_on_validation_error=False,
+        )
+        old = self._embedded_chunk("old", "Прежние знания", [1.0, 0.0, 0.0], 0)
+        new = self._embedded_chunk("new", "Новая партия", [0.0, 1.0, 0.0], 1)
+        with closing(QdrantClient(":memory:")) as client:
+            QdrantIndexingStage(config).run([old], client=client)
+            QdrantIndexingStage(config).run([new], client=client)
+            batch = QdrantValidationStage(config).run([new], client=client)
+            self.assertFalse(batch.has_errors)
+            self.assertEqual(batch.extra_points_count, 1)
+            self.assertEqual(batch.verified_points_count, 1)
+            strict = QdrantValidationStage(
+                config.model_copy(update={"validation_scope": "snapshot"})
+            ).run([new], client=client)
+            self.assertTrue(strict.has_errors)
+            self.assertEqual(strict.count_mismatch, 1)
+            client.update_vectors(
+                collection_name=config.collection_name,
+                points=[
+                    qdrant_models.PointVectors(
+                        id=point_id_for_chunk(config.collection_name, new.metadata.id),
+                        vector=[0.0, 0.0, 1.0],
+                    )
+                ],
+                wait=True,
+            )
+            corrupted = QdrantValidationStage(config).run([new], client=client)
+            self.assertTrue(corrupted.has_errors)
+            self.assertEqual(corrupted.vector_content_mismatch_count, 1)
 
     def test_search_hit_tolerates_missing_payload(self) -> None:
         """Проверяет, что поиск корректно обрабатывает результаты с отсутствующим полезным нагрузочным метаданными, не вызывая ошибок и возвращая ожидаемые значения."""

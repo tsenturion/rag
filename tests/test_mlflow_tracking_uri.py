@@ -6,7 +6,12 @@ import os
 import sys
 import tempfile
 import unittest
+from contextlib import chdir
 from pathlib import Path
+from unittest.mock import patch
+
+import mlflow
+import pytest
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = PROJECT_ROOT / "src"
@@ -18,7 +23,10 @@ from agent_app.config import MultiAgentConfig  # noqa: E402
 from agent_app.multi_agent.tracking import MultiAgentTracker  # noqa: E402
 from rag_prep.config import PipelineConfig, load_config  # noqa: E402
 from rag_prep.tracking import MLflowTracker  # noqa: E402
-from rag_prep.mlflow_uri import resolve_mlflow_tracking_uri  # noqa: E402
+from rag_prep.mlflow_uri import (  # noqa: E402
+    configure_mlflow_experiment,
+    resolve_mlflow_tracking_uri,
+)
 
 
 class MlflowTrackingUriTest(unittest.TestCase):
@@ -121,5 +129,41 @@ class MlflowTrackingUriTest(unittest.TestCase):
             os.chdir(original_cwd)
 
 
-if __name__ == "__main__":
-    unittest.main()
+def test_artifacts_stay_with_sqlite_database_after_cwd_change(tmp_path: Path) -> None:
+    """Создаёт эксперимент и сохраняет файл рядом с БД при запуске извне."""
+    foreign = tmp_path / "foreign"
+    foreign.mkdir()
+    database = tmp_path / "project" / "mlruns" / "mlflow.db"
+    uri = f"sqlite:///{database.as_posix()}"
+    with patch.dict(os.environ), chdir(foreign):
+        previous_uri = mlflow.get_tracking_uri()
+        try:
+            configure_mlflow_experiment(uri, "Отчёты")
+            configure_mlflow_experiment(uri, "Отчёты")
+            with mlflow.start_run():
+                mlflow.log_text("Результат", "result.txt")
+        finally:
+            mlflow.set_tracking_uri(previous_uri)
+    assert len(list(database.parent.rglob("result.txt"))) == 1
+    assert not (foreign / "mlruns").exists()
+
+
+def test_experiment_from_moved_project_cannot_recreate_old_directory(
+    tmp_path: Path,
+) -> None:
+    """Отклоняет прежний абсолютный путь до записи каких-либо артефактов."""
+    old = tmp_path / "old" / "mlruns"
+    database = tmp_path / "new" / "mlruns" / "mlflow.db"
+    database.parent.mkdir(parents=True)
+    uri = f"sqlite:///{database.as_posix()}"
+    with patch.dict(os.environ):
+        previous_uri = mlflow.get_tracking_uri()
+        try:
+            mlflow.set_tracking_uri(uri)
+            legacy_location = f"file:{(old / '2').as_posix()}"
+            mlflow.create_experiment("Перенос", artifact_location=legacy_location)
+            with pytest.raises(ValueError, match="После переноса проекта"):
+                configure_mlflow_experiment(uri, "Перенос")
+        finally:
+            mlflow.set_tracking_uri(previous_uri)
+    assert not old.exists()

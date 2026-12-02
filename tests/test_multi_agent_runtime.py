@@ -290,6 +290,18 @@ class MultiAgentRuntimeTest(unittest.TestCase):
         self.assertEqual(len(report.cases), 1)
         self.assertEqual(report.cases[0].request, suite.scenarios[0].request)
         self.assertEqual(report.cases[0].multi.selected_agents, [])
+        self.assertEqual(
+            report.cases[0].single.citations_count,
+            len(report.cases[0].single.citations),
+        )
+        self.assertEqual(
+            report.cases[0].multi.citations_count, len(report.cases[0].multi.citations)
+        )
+        self.assertEqual(
+            report.cases[0].multi.usage.llm_calls, len(report.cases[0].multi.llm_calls)
+        )
+        self.assertEqual(report.cases[0].single.llm_calls, [])
+        self.assertGreater(report.cases[0].single.usage.estimated_tokens, 0)
         self.assertIsNotNone(report.run_dir)
         self.assertTrue(comparison_exists)
 

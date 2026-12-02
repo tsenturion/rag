@@ -1,0 +1,10 @@
+extends: [vector_store_docker_openai.yaml]
+
+paths:
+  output_dir: data/vector_store_openai_host_http
+
+vector_store:
+  host: 127.0.0.1
+  recreate_collection: false
+  prune_stale_points: false
+  validation_scope: batch

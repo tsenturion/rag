@@ -210,14 +210,18 @@ class MultiAgentRuntime:
                         mode="single",
                         answer=single_response.answer,
                         citations_count=len(single_response.citations),
+                        citations=single_response.citations,
                         tool_calls=single_response.tool_calls,
                         quality=single_quality,
                         usage=single_usage,
                     ),
                     multi=AgentModeResult(
                         mode="multi",
+                        degraded=multi_response.degraded,
                         answer=multi_response.answer,
                         citations_count=len(multi_response.citations),
+                        citations=multi_response.citations,
+                        llm_calls=multi_response.llm_calls,
                         tool_calls=[
                             tool
                             for result in multi_response.task_results

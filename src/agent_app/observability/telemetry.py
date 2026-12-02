@@ -66,7 +66,11 @@ def instrument_fastapi(app: object, config: ObservabilityConfig) -> None:
         return
     from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
-    FastAPIInstrumentor.instrument_app(app, excluded_urls="/health,/metrics")
+    # Authorization code/state находятся в query: стандартный ASGI span сохраняет
+    # полный URL. Вход диагностируется отдельными событиями без этих параметров.
+    FastAPIInstrumentor.instrument_app(
+        app, excluded_urls="/health,/metrics,/v1/auth/oidc/(start|callback)"
+    )
     if config.instrument_http_clients:
         from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
 
