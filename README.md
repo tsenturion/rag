@@ -3404,7 +3404,7 @@ Invoke-RestMethod `
 
 Для Docker preset дополнительно передаётся `X-API-Key`. Agent Card остаётся публичной discovery-информацией и не содержит credentials или внутренних prompts.
 
-MCP предназначен не для agent-to-agent делегирования, а для стандартизованного доступа к tools, resources и prompts. Официальный `mcp==1.28.1` используется в двух направлениях:
+MCP предназначен не для agent-to-agent делегирования, а для стандартизованного доступа к tools, resources и prompts. Официальный `mcp==1.30.0` используется в двух направлениях:
 
 - собственный MCP-сервер проекта смонтирован на `/mcp/` и предоставляет безопасные tools `analyze_log_fragment`, `build_diagnostic_checklist` и resource `agent://roles`;
 - MCP-клиент проекта подключает внешние серверы по `stdio` или Streamable HTTP, обнаруживает их tools и передаёт разрешённые инструменты single-agent и multi-agent runtime.
@@ -3547,8 +3547,8 @@ rag-agent `
 Фактический маршрут каждой роли возвращается в `response.llm_routes`, сохраняется в `result.json` и `manifest.json`, отображается в `/ready` и передаётся в MLflow. Token budget остаётся общим для запуска, а стоимость каждого вызова считается по `input_cost_per_million`, `output_cost_per_million` и `currency` его профиля. Для ролей с базовым `agent` используются тарифы из `multi_agent.cost`.
 
 Проверенная stable-комбинация сервисного слоя закреплена в `requirements-service.txt`:
-FastAPI `0.139.2`, Starlette `1.3.1`, SSE-Starlette `3.4.6`, A2A SDK `1.1.2`, MCP SDK
-`1.28.1` и MLflow `3.15.2`. Переход на Starlette 1.x устраняет известные уязвимости
+FastAPI `0.139.2`, Starlette `1.3.1`, SSE-Starlette `3.4.11`, A2A SDK `1.1.2` и MCP SDK
+`1.30.0` и MLflow `3.18.0`. Переход на Starlette 1.x устраняет известные уязвимости
 ветки 0.52.x; совместимость подтверждается полным FastAPI/A2A/MCP/service test suite,
 `pip check` и `pip-audit` для всех трёх requirements-файлов. Устаревший
 `pytest-freezegun`, использовавший deprecated `distutils`, удалён: тесты времени используют
@@ -3556,26 +3556,11 @@ FastAPI `0.139.2`, Starlette `1.3.1`, SSE-Starlette `3.4.6`, A2A SDK `1.1.2`, MC
 версии для воспроизводимости, а диапазоны совместимости заданы в `requirements.txt` и
 `pyproject.toml`.
 
-На 1 сентября 2026 года MLflow `3.15.2` ограничивает зависимость диапазоном
-`cryptography>=43,<50`, тогда как исправление `PYSEC-2026-3552` выпущено только в
-`cryptography 50.x`. Для самого MLflow также опубликован `CVE-2026-71211` в механизме AI
-Gateway, но исправленного релиза на PyPI пока нет. Проект не включает AI Gateway, а MLflow UI
-работает только на loopback-интерфейсе. Поэтому CI временно исключает ровно эти два advisory
-для наборов, содержащих MLflow; любая другая уязвимость по-прежнему завершает `pip-audit` с
-ошибкой. Исключения нужно удалить после выпуска совместимого исправленного MLflow.
+Сервисный профиль использует `cryptography==50.0.2`. Полный пайплайн использует
+NLTK `3.10.4` или новее в пределах ветки 3.10. Проверка `pip-audit` запускается без
+прежних исключений для MLflow, cryptography и NLTK.
 
-На 3 сентября 2026 года NLTK `3.10.3` является последним опубликованным релизом, но
-[GHSA-8mgp-746c-j5xp](https://github.com/nltk/nltk/security/advisories/GHSA-8mgp-746c-j5xp)
-не имеет исправленной версии. Advisory относится к обходу `pathsec` в API импорта и
-экспорта model artifacts: `TransitionParser`, `AveragedPerceptron`,
-`PerceptronTagger` и maxent persistence. Проект получает NLTK транзитивно через
-LlamaIndex, фиксирует минимальную версию `3.10.3` и не импортирует эти API. Поэтому
-полный data-pipeline audit временно исключает только `PYSEC-2026-3740`; service и
-code-runner requirements проверяются без этого исключения. После публикации
-исправленного NLTK ограничение версии и список исключений должны быть обновлены
-одновременно.
-
-В [README официального MCP Python SDK версии 1.28.1](https://github.com/modelcontextprotocol/python-sdk/tree/v1.28.1#readme) прямо указано, что v1.x является текущей стабильной и рекомендуемой для production веткой, v2 пока находится в alpha, а приложениям рекомендуется заранее установить верхнюю границу `<2`, например `mcp>=1.27,<2`. Поэтому проект использует `mcp>=1.28.1,<2` и не переходит на v2 автоматически; переход выполняется только после стабильного релиза и отдельной проверки миграции.
+В [официальной политике версий MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk/blob/main/VERSIONING.md) ветка 1.x обозначена как поддерживаемая для критических исправлений и исправлений безопасности. Проект использует `mcp>=1.30.0,<2`, чтобы получать эти исправления без смены интерфейсов. Переход на стабильный MCP 2 требует отдельной [миграции сервера и клиента](https://py.sdk.modelcontextprotocol.io/migration/).
 
 Перед запуском должны существовать Qdrant collection и provider keys, требуемые базовым support-конфигом. Модуль не пересчитывает document embeddings.
 
