@@ -25,6 +25,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Проверить надёжность agent runtime
+        id: trustabl
+        # Нативный код 1 включает medium независимо от порога Action.
+        continue-on-error: true
         uses: trustabl/trustabl-action@d97575c864814bf4965fa2c72c044224d372723a # v0.4.3
         with:
           version: v0.1.6
@@ -35,3 +38,24 @@ jobs:
           upload-artifact: true
           artifact-retention-days: "30"
           comment-on-pr: true
+
+      - name: Проверить порог надёжности и результат сканирования
+        shell: bash
+        env:
+          SCAN_OUTCOME: ${{ steps.trustabl.outcome }}
+          SCANNER_EXIT: ${{ steps.trustabl.outputs.exit-code }}
+          MAX_SEVERITY: ${{ steps.trustabl.outputs.max-severity }}
+        run: |
+          case "$SCAN_OUTCOME:$SCANNER_EXIT:$MAX_SEVERITY" in
+            success:0:none|success:0:low|success:[01]:medium|failure:1:medium)
+              echo "Сканирование завершено: максимальный уровень $MAX_SEVERITY"
+              ;;
+            *:[01]:high|*:[01]:critical)
+              echo "::error::Trustabl нашёл проблемы уровня $MAX_SEVERITY"
+              exit 1
+              ;;
+            *)
+              echo "::error::Trustabl не вернул корректный результат сканирования"
+              exit 1
+              ;;
+          esac
