@@ -251,9 +251,13 @@ class WebAccountsTest(unittest.TestCase):
             runtime.close()
 
     def test_admin_routes_require_admin_and_prevent_self_revocation(self) -> None:
-        """Только admin управляет пользователями и не может снять собственную admin-роль."""
+        """Даже с A2A маршруты пользователей доступны только администратору."""
         with tempfile.TemporaryDirectory() as temporary_dir:
-            config = web_config(Path(temporary_dir))
+            root = Path(temporary_dir)
+            config = web_config(root)
+            config.multi_agent.enabled = True
+            config.multi_agent.protocols.a2a_enabled = True
+            config.multi_agent.protocols.a2a_task_store_path = root / "a2a.sqlite"
             runtime = WebTestRuntime(config)
             app = create_app(runtime=runtime)  # type: ignore[arg-type]
             with TestClient(app, base_url="https://testserver") as client:

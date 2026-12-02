@@ -50,6 +50,7 @@ from google.protobuf.json_format import MessageToDict, Parse
 from google.protobuf.struct_pb2 import Struct, Value
 from google.protobuf.timestamp_pb2 import Timestamp
 from starlette.requests import Request
+from starlette.routing import Route
 
 from agent_app.config import AgentAppConfig
 from agent_app.database import DatabaseRuntime
@@ -556,11 +557,17 @@ def install_a2a_routes(
             rpc_url=config.multi_agent.protocols.a2a_rpc_path,
             context_builder=context_builder,
         ),
-        rest_routes=create_rest_routes(
-            handler,
-            path_prefix=config.multi_agent.protocols.a2a_rest_path,
-            context_builder=context_builder,
-        ),
+        # SDK добавляет Mount('/{tenant}'), который перехватывает пути /v1/*.
+        # Сервис поддерживает только явно настроенный префикс A2A REST.
+        rest_routes=[
+            route
+            for route in create_rest_routes(
+                handler,
+                path_prefix=config.multi_agent.protocols.a2a_rest_path,
+                context_builder=context_builder,
+            )
+            if isinstance(route, Route)
+        ],
     )
     return handler
 
