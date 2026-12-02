@@ -138,6 +138,17 @@ async function installHttpFixtures(page: Page) {
         active_turn: null,
       })
     if (path === '/v1/admin/users' && authenticated) return json([])
+    if (path === '/v1/operations/profiles' && authenticated) return json([])
+    if (path === '/v1/knowledge/status' && authenticated)
+      return json({
+        enabled: true,
+        ready: true,
+        compatible: true,
+        embedding: null,
+        collection: null,
+      })
+    if (path === '/v1/telemetry/browser' && request.method() === 'POST' && authenticated)
+      return route.fulfill({ status: 204 })
     if (path === '/v1/auth/sessions' && authenticated) {
       return json([
         {
@@ -247,6 +258,7 @@ test.describe('каркас приложения с HTTP-фикстурами', 
     await page.getByRole('link', { name: 'База знаний' }).click()
     await expect(page).toHaveURL(/\/knowledge$/)
     await expect(page.getByRole('heading', { name: 'База знаний' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Профиль RAG' })).toContainText('Совместима')
 
     await page.goto('/missing-page')
     await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible()

@@ -106,6 +106,20 @@ describe('общий транспорт API', () => {
     expect(fetch).toHaveBeenCalledOnce()
   })
 
+  it('не сбрасывает сессию после отказа в приёме браузерной телеметрии', async () => {
+    vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 401 }))
+    const unauthorized = vi.fn()
+    setUnauthorizedHandler(unauthorized)
+    const client = createApiClient()
+
+    await client.POST('/v1/telemetry/browser', {
+      body: { category: 'vue_error', route: 'knowledge' },
+    })
+    expect(unauthorized).not.toHaveBeenCalled()
+    await client.GET('/v1/auth/me')
+    expect(unauthorized).toHaveBeenCalledOnce()
+  })
+
   it('ограничивает число чтений даже при непрерывных 503', async () => {
     vi.mocked(fetch).mockImplementation(async () => new Response(null, { status: 503 }))
     const result = await createApiClient({ retryBaseMs: 0 }).GET('/v1/app/config')

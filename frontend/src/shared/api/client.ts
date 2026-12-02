@@ -39,12 +39,13 @@ export function createApiClient(options: TransportOptions = {}) {
         request.headers.set('X-CSRF-Token', csrfToken)
       return request
     },
-    onResponse({ request, response }) {
+    onResponse({ request, response, schemaPath }) {
       const metadata = getResponseMetadata(response)
       if (metadata && metadata.sessionVersion !== getApiSessionVersion())
         throw new ApiError(0, metadata.requestId, null, { kind: 'session_changed' })
       diagnoseResponse(request, response)
-      if (response.status === 401) unauthorizedHandler?.()
+      // Диагностика не меняет сессию: её отказ не подтверждает выход пользователя.
+      if (response.status === 401 && schemaPath !== '/v1/telemetry/browser') unauthorizedHandler?.()
       return response
     },
   })

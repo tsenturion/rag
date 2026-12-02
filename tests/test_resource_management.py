@@ -103,6 +103,7 @@ class ResourceManagementTest(unittest.TestCase):
     """Проверяет новый контракт маршрутов на настоящем SQLite runtime."""
 
     def test_memory_context_scopes_and_ttl_clearing(self) -> None:
+        """Проверяет области памяти и возможность снять срок хранения записи."""
         with tempfile.TemporaryDirectory() as directory:
             config = config_for(Path(directory))
             runtime = Runtime(config)
@@ -193,6 +194,7 @@ class ResourceManagementTest(unittest.TestCase):
     def test_incidents_and_project_task_crud_respect_owner_and_domain_boundaries(
         self,
     ) -> None:
+        """Проверяет изменения инцидентов и задач с учётом владельца и типа записи."""
         with tempfile.TemporaryDirectory() as directory:
             config = config_for(Path(directory))
             runtime = Runtime(config)

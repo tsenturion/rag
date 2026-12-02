@@ -61,7 +61,10 @@ def test_status_reads_existing_client_without_embedding_calls():
     """Диагностика не запускает embedder и не открывает новый Qdrant client."""
 
     class Client:
+        """Возвращает сведения об уже заполненной тестовой коллекции без записи."""
+
         def get_collection(self, name):
+            """Подтверждает выбор коллекции и возвращает её размерность и число точек."""
             assert name == "collection"
             return SimpleNamespace(
                 config=SimpleNamespace(
@@ -73,6 +76,7 @@ def test_status_reads_existing_client_without_embedding_calls():
             )
 
         def scroll(self, **kwargs):
+            """Отдаёт одну точку с метаданными, по которым сверяется embedding-профиль."""
             return [
                 SimpleNamespace(
                     payload={"embedding_provider": "openai", "embedding_model": "model"}
@@ -114,10 +118,18 @@ def test_prepare_availability_respects_parser_backend(service, monkeypatch):
     import agent_app.service.operations as operations
 
     backend = SimpleNamespace(value="lightweight")
+    load_config = service._load_config
+
+    def config_for_profile(profile):
+        """Подменяет только парсер; остальным операциям оставляет настоящие настройки."""
+        if profile.kind == "prepare":
+            return SimpleNamespace(parser=SimpleNamespace(backend=backend.value))
+        return load_config(profile)
+
     monkeypatch.setattr(
         service,
         "_load_config",
-        lambda profile: SimpleNamespace(parser=SimpleNamespace(backend=backend.value)),
+        config_for_profile,
     )
     monkeypatch.setattr(
         operations.importlib.util,

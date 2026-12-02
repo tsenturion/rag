@@ -37,6 +37,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 @pytest.fixture
 def service(tmp_path):
+    """Создаёт сервис на временной SQLite и отмечает обработчик всех профилей активным."""
     database = DatabaseRuntime(backend="sqlite")
     web = WebConfig(
         sqlite_path=tmp_path / "web.sqlite",
@@ -53,12 +54,14 @@ def service(tmp_path):
 
 
 def request(profile="multi-agent-openai", **values):
+    """Формирует заявку для выбранного профиля с новым ключом идемпотентности."""
     return OperationRequest(profile=profile, idempotency_key=str(uuid4()), **values)
 
 
 def test_worker_excludes_agent_profiles_with_missing_local_dependencies(
     service, monkeypatch
 ):
+    """Профили OpenAI доступны без локальных библиотек, а локальный запуск и сравнение GigaChat исключены."""
     monkeypatch.setattr(
         "agent_app.service.operations.importlib.util.find_spec",
         lambda module: None if module in {"torch", "transformers"} else object(),
@@ -70,6 +73,7 @@ def test_worker_excludes_agent_profiles_with_missing_local_dependencies(
 
 
 def test_submit_limits_idempotency_and_snapshot(service):
+    """Проверяет повторы и валидацию заявок, а также хранение запроса и настроек вне аргументов запуска."""
     payload = request(message="Проверь документ", session_id="session-1")
     record = service.submit("alice", payload)
     assert service.submit("alice", payload).id == record.id
@@ -109,6 +113,7 @@ def test_submit_limits_idempotency_and_snapshot(service):
 
 
 def test_result_is_owner_scoped_and_requires_saved_final_artifact(service, tmp_path):
+    """Результат появляется после завершения задания и доступен только владельцу при наличии сохранённого файла."""
     app = FastAPI()
     config = SimpleNamespace(
         web=SimpleNamespace(enabled=True),
@@ -117,6 +122,7 @@ def test_result_is_owner_scoped_and_requires_saved_final_artifact(service, tmp_p
 
     @app.middleware("http")
     async def principal(request, call_next):
+        """Подставляет владельца из тестового заголовка перед вызовом маршрута."""
         request.state.principal = SimpleNamespace(
             subject=request.headers.get("x-user", "alice")
         )
@@ -201,6 +207,7 @@ def test_engineer_agent_routes_do_not_grant_generic_operation_write(service, tmp
 
     @app.middleware("http")
     async def principal(request, call_next):
+        """Назначает тестовому пользователю имя и роль из заголовков запроса."""
         request.state.principal = Principal(
             subject=request.headers.get("x-user", "alice"),
             roles=[request.headers.get("x-role", "engineer")],
@@ -209,7 +216,10 @@ def test_engineer_agent_routes_do_not_grant_generic_operation_write(service, tmp
         return await call_next(request)
 
     def require_permission(permission: Permission):
+        """Привязывает требуемое разрешение к проверке доступа на маршруте."""
+
         def dependency(request: Request):
+            """Проверяет разрешение текущего пользователя через штатный менеджер доступа."""
             AuthManager.authorize(request.state.principal, permission)
 
         return dependency
@@ -262,10 +272,14 @@ def test_engineer_agent_routes_do_not_grant_generic_operation_write(service, tmp
 
 
 def test_call_records_only_actual_invocations():
+    """Проверяет, что запись появляется после вызова модели и исключает время пересчёта стоимости."""
     conversion_started = []
 
     class FakeConverter:
+        """Заменяет конвертацию валют для проверки момента окончания вызова модели."""
+
         def convert(self, amount, currency):
+            """Запоминает начало пересчёта и возвращает сумму по курсу один к одному."""
             conversion_started.append(datetime.now(timezone.utc))
             return CurrencyConversionResult(
                 source_amount=amount,
@@ -277,7 +291,10 @@ def test_call_records_only_actual_invocations():
             )
 
     class FakeLLM:
+        """Задаёт ответ модели с известными метаданными, не обращаясь к провайдеру."""
+
         def invoke(self, _messages):
+            """Возвращает фиксированный ответ с фактическим именем модели и счётчиками токенов."""
             return AIMessage(
                 content="Ответ",
                 usage_metadata={
@@ -307,6 +324,7 @@ def test_call_records_only_actual_invocations():
 
 
 def test_cli_writes_typed_result_and_rejects_degraded(monkeypatch, tmp_path):
+    """Проверяет запись ответа и отчёта сравнения, а также ошибку после сохранения неполного результата."""
     request_path = tmp_path / "request.json"
     request_path.write_text(
         json.dumps(
@@ -320,14 +338,19 @@ def test_cli_writes_typed_result_and_rejects_degraded(monkeypatch, tmp_path):
     )
 
     class FakeRuntime:
+        """Подменяет запуск агентов предсказуемым ответом без внешних вызовов."""
+
         def __init__(self, _config):
+            """Принимает конфигурацию запуска, не создавая клиентов или ресурсов."""
             pass
 
         def ask(self, **kwargs):
+            """Проверяет передачу владельца заявки и возвращает подготовленный ответ."""
             assert kwargs["user_id"] == "alice"
             return SimpleNamespace(response=run)
 
         def close(self):
+            """Позволяет завершить запуск без освобождения ресурсов, которых нет у заглушки."""
             pass
 
     monkeypatch.setattr(

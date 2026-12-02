@@ -63,6 +63,7 @@ def test_begin_turn_is_atomic_and_deduplicates_same_message(chat_store):
     message_id = uuid4()
 
     def duplicate(_index):
+        """Повторяет одну и ту же заявку из разных потоков с неизменным идентификатором сообщения."""
         return chat_store.begin_turn(
             user_id="alice",
             session_id=conversation.id,
@@ -100,6 +101,7 @@ def test_begin_turn_is_atomic_and_deduplicates_same_message(chat_store):
     race_conversation = chat_store.create("alice", "Гонка")
 
     def competing(index):
+        """Пытается начать отдельный ход в общем диалоге и возвращает код исхода."""
         try:
             _record, created = chat_store.begin_turn(
                 user_id="alice",
@@ -325,6 +327,7 @@ def test_review_status_is_scoped_and_does_not_expose_candidate(chat_store, tmp_p
         """Имитирует авторизацию и задаёт владельца из тестового заголовка."""
 
         def dependency(request: Request):
+            """Назначает владельца запроса по заголовку, по умолчанию от имени Алисы."""
             request.state.principal = SimpleNamespace(
                 subject=request.headers.get("X-Test-User", "alice")
             )
@@ -334,6 +337,7 @@ def test_review_status_is_scoped_and_does_not_expose_candidate(chat_store, tmp_p
     install_chat_routes(app, config, chat_store, require_permission)
 
     def forbidden_scan(*_args, **_kwargs):
+        """Проваливает тест, если маршрут запрашивает общий список проверок или их количество."""
         raise AssertionError("Глобальное сканирование review запрещено")
 
     review_store.count = forbidden_scan  # type: ignore[method-assign]

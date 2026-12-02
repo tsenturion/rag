@@ -90,7 +90,7 @@ class OIDCProvider:
         self.requests: list[httpx2.Request] = []
 
     def token(self) -> str:
-        """Подписывает минимальный ID token с изменяемыми claims для негативных случаев."""
+        """Подписывает удостоверение личности с изменяемыми утверждениями для негативных случаев."""
         now = int(time.time())
         claims: dict[str, object] = {
             "iss": ISSUER,
@@ -130,7 +130,7 @@ class OIDCProvider:
         return httpx2.Response(404, json={})
 
     def client(self) -> httpx2.Client:
-        """Создаёт новый синхронный client, корректно закрываемый production кодом."""
+        """Подключает фиктивный транспорт к клиенту, которым управляет приложение."""
         return httpx2.Client(transport=httpx2.MockTransport(self.handle))
 
 
@@ -206,7 +206,7 @@ class OIDCAuthTest(unittest.TestCase):
         return client, runtime, start
 
     def callback(self, client: TestClient, start) -> object:
-        """Передаёт state из provider redirect в настоящий callback приложения."""
+        """Возвращает выданное состояние вместе с кодом авторизации в приложение."""
         state = parse_qs(urlsplit(start.headers["location"]).query)["state"][0]
         return client.get(
             "/v1/auth/oidc/callback",

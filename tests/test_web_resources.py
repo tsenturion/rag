@@ -273,13 +273,13 @@ class WebResourcesTest(unittest.TestCase):
                         headers=alice_headers,
                         json={"project_name": project_name, "goal": "Проверка"},
                     )
-                    self.assertEqual(created.status_code, 200)
+                    self.assertEqual(created.status_code, 201)
                 foreign = bob.post(
                     "/v1/projects",
                     headers=bob_headers,
                     json={"project_name": "Secret", "goal": "Не показывать Alice"},
                 )
-                self.assertEqual(foreign.status_code, 200)
+                self.assertEqual(foreign.status_code, 201)
 
                 first = alice.get("/v1/projects?limit=1")
                 self.assertEqual(first.status_code, 200)
@@ -299,8 +299,8 @@ class WebResourcesTest(unittest.TestCase):
                 )
             runtime.close()
 
-    def test_projects_use_memory_tools_and_return_cursor_pages(self) -> None:
-        """Проект и задачи создаются через tools, обновляются и листаются без потери записей."""
+    def test_project_detail_paginates_tasks_and_counts_statuses(self) -> None:
+        """Карточка проекта разбивает задачи на страницы и считает статусы по всем задачам."""
         with tempfile.TemporaryDirectory() as temporary_dir:
             config = resource_config(Path(temporary_dir))
             runtime = ResourceTestRuntime(config)
@@ -313,45 +313,45 @@ class WebResourcesTest(unittest.TestCase):
                     headers=headers,
                     json={"project_name": "Web backend", "goal": "Защитить API"},
                 )
-                self.assertEqual(project.status_code, 200)
-                self.assertEqual(project.json()["status"], "saved")
+                self.assertEqual(project.status_code, 201)
+                project_id = project.json()["id"]
+                project_url = f"/v1/projects/{project_id}"
+                task_ids = {}
                 for title in ("Добавить CORS", "Проверить изоляцию"):
                     created = client.post(
-                        "/v1/projects/tasks",
+                        f"{project_url}/tasks",
                         headers=headers,
-                        json={"project_name": "Web backend", "task_title": title},
+                        json={"task_title": title},
                     )
-                    self.assertEqual(created.status_code, 200)
-                    self.assertEqual(created.json()["status"], "saved")
+                    self.assertEqual(created.status_code, 201)
+                    record = created.json()
+                    self.assertEqual(record["metadata"]["project_id"], project_id)
+                    task_ids[title] = record["id"]
                 updated = client.patch(
-                    "/v1/projects/tasks",
+                    f"{project_url}/tasks/{task_ids['Добавить CORS']}",
                     headers=headers,
-                    json={
-                        "project_name": "Web backend",
-                        "task_title": "Добавить CORS",
-                        "status": "done",
-                    },
+                    json={"status": "done"},
                 )
                 self.assertEqual(updated.status_code, 200)
-                self.assertEqual(updated.json()["status"], "updated")
-                self.assertEqual(updated.json()["record"]["metadata"]["status"], "done")
+                self.assertEqual(updated.json()["metadata"]["status"], "done")
 
-                first = client.get("/v1/projects?limit=1")
+                first = client.get(f"{project_url}?limit=1")
                 self.assertEqual(first.status_code, 200)
-                self.assertEqual(len(first.json()["items"]), 1)
-                cursor = first.json()["next_cursor"]
+                details = first.json()
+                self.assertEqual(details["project"]["id"], project_id)
+                self.assertEqual(details["status_counts"].get("done"), 1)
+                self.assertEqual(sum(details["status_counts"].values()), 2)
+                first_page = details["tasks"]
+                self.assertEqual(len(first_page["items"]), 1)
+                cursor = first_page["next_cursor"]
                 self.assertIsNotNone(cursor)
-                second = client.get(f"/v1/projects?limit=10&cursor={cursor}")
+                second = client.get(project_url, params={"limit": 10, "cursor": cursor})
                 self.assertEqual(second.status_code, 200)
-                first_ids = {item["id"] for item in first.json()["items"]}
-                second_ids = {item["id"] for item in second.json()["items"]}
-                self.assertTrue(second_ids)
-                self.assertFalse(first_ids.intersection(second_ids))
-                listed = [*first.json()["items"], *second.json()["items"]]
-                self.assertEqual(len({item["id"] for item in listed}), 3)
-                self.assertIn(
-                    "done",
-                    [item["metadata"].get("status") for item in listed],
+                second_page = second.json()["tasks"]
+                self.assertIsNone(second_page["next_cursor"])
+                self.assertCountEqual(
+                    [item["id"] for item in first_page["items"] + second_page["items"]],
+                    task_ids.values(),
                 )
             runtime.close()
 

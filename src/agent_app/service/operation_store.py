@@ -32,6 +32,7 @@ class OperationRequest(BaseModel):
     @field_validator("session_id")
     @classmethod
     def nonblank_session(cls, value: str | None) -> str | None:
+        """Отклоняет идентификатор из пробелов, не меняя заданное имя сессии."""
         if value is not None and not value.strip():
             raise ValueError("Идентификатор сессии не может быть пустым.")
         return value

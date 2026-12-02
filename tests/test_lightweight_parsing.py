@@ -13,6 +13,7 @@ from rag_prep.stages.parsing import UnstructuredParsingStage
 
 
 def _parse(path: Path):
+    """Проводит файл через обычную загрузку и лёгкий парсер без внешних моделей."""
     source = LlamaIndexLoadingStage(LoaderConfig())._to_source_file(
         path, input_dir=path.parent
     )
@@ -27,6 +28,7 @@ def _parse(path: Path):
 
 
 def test_html_preserves_blocks_and_ignores_navigation(tmp_path: Path) -> None:
+    """Проверяет порядок полезных блоков и отбрасывание навигации и скриптов."""
     path = tmp_path / "guide.html"
     path.write_text(
         "<html><body><nav>Меню</nav><header>Шапка</header>"
@@ -58,6 +60,7 @@ def test_html_preserves_blocks_and_ignores_navigation(tmp_path: Path) -> None:
 
 
 def test_txt_keeps_paragraph_boundaries(tmp_path: Path) -> None:
+    """Сохраняет перенос внутри абзаца и разделяет абзацы пустой строкой."""
     path = tmp_path / "notes.txt"
     path.write_text("Первый абзац.\nПродолжение.\n\nВторой абзац.\n", encoding="utf-8")
 
@@ -71,6 +74,7 @@ def test_txt_keeps_paragraph_boundaries(tmp_path: Path) -> None:
 
 
 def test_pdf_without_text_fails_clearly(tmp_path: Path) -> None:
+    """Проверяет, что PDF без текстового слоя требует OCR, а не даёт пустой результат."""
     path = tmp_path / "scan.pdf"
     writer = PdfWriter()
     writer.add_blank_page(width=200, height=200)
@@ -82,6 +86,7 @@ def test_pdf_without_text_fails_clearly(tmp_path: Path) -> None:
 
 
 def test_pdf_text_keeps_page_number(tmp_path: Path) -> None:
+    """Сверяет текст каждой страницы и номер страницы в её метаданных."""
     reportlab = pytest.importorskip("reportlab.pdfgen.canvas")
     path = tmp_path / "text.pdf"
     canvas = reportlab.Canvas(str(path))
@@ -97,6 +102,7 @@ def test_pdf_text_keeps_page_number(tmp_path: Path) -> None:
 
 
 def test_web_config_selects_lightweight_backend() -> None:
+    """Сверяет лёгкий парсер веб-профиля и сохранение обычного выбора в CLI."""
     config = load_config("config/web_preparation.yaml")
 
     assert config.parser.backend == "lightweight"
