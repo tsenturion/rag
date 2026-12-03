@@ -1,0 +1,42 @@
+name: Сообщить об ошибке
+description: Воспроизводимый сбой в интерфейсе, API, агенте или пайплайне RAG.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Не прикладывайте `.env`, ключи API, токены, пароли и конфиденциальные данные. Для уязвимостей используйте приватную форму из списка шаблонов.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Компонент
+      options:
+        - Веб-интерфейс
+        - API и вход
+        - Агент, инструменты или память
+        - Подготовка данных, индекс или поиск RAG
+        - Очередь и оркестрация
+        - Docker, CI или наблюдаемость
+        - Другое
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Шаги воспроизведения
+      description: Укажите команду, экран или HTTP-операцию и минимальные обезличенные данные.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Ожидаемый и фактический результат
+      description: Приложите короткий обезличенный фрагмент лога или снимок экрана. Для API полезен `request_id`.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Окружение
+      description: Коммит или ветка, ОС и способ запуска. При необходимости укажите версии Python, Node.js или Docker Compose и название профиля без его секретов.
+    validations:
+      required: true

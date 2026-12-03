@@ -1,0 +1,23 @@
+name: Предложить улучшение
+description: Новый сценарий, улучшение существующего процесса или документации.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Какую задачу нужно решить?
+      description: Опишите, кто выполняет задачу и какое ограничение мешает сейчас.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Как будет выглядеть результат?
+      description: Укажите, какое поведение должно появиться и как его проверить.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Контекст и ограничения
+      description: Связанные задачи, альтернативы, затронутые компоненты или требования к развёртыванию.
