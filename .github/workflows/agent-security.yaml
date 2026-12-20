@@ -28,7 +28,7 @@ jobs:
         id: trustabl
         # Нативный код 1 включает medium независимо от порога Action.
         continue-on-error: true
-        uses: trustabl/trustabl-action@d97575c864814bf4965fa2c72c044224d372723a # v0.4.3
+        uses: trustabl/trustabl-action@471a7eeb421a56501237df4b8a014c376fc250b8 # v0.6.0
         with:
           version: v0.1.6
           detectors: langchain,mcp,openai_sdk
